@@ -2,7 +2,7 @@ import time
 
 from app.ai.nodes.llm_calls import log_node
 from app.ai.state import DocumentState
-from app.domain.documents.enums import DocumentCategory
+from app.domain.documents.enums import DocumentCategory, WorkflowNode
 from app.domain.documents.schemas import Evidence
 from app.domain.documents.validators import validate_extraction
 
@@ -16,5 +16,5 @@ async def validate_extraction_node(state: DocumentState) -> dict:
         state["document_pages"],
     )
     update = {"validation_errors": [issue.model_dump(mode="json") for issue in issues]}
-    log_node("validate_extraction", state, started, issue_count=len(issues))
+    log_node(WorkflowNode.VALIDATE_EXTRACTION, state, started, issue_count=len(issues))
     return update

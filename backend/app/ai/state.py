@@ -15,7 +15,7 @@ class DocumentState(TypedDict):
     human_corrected_fields: list[str]  # fields whose value a reviewer supplied
 
     retry_count: int
-    status: str
+    status: str  # an ExecutionStatus value: running, completed or rejected
     final_report: dict[str, Any] | None
 
     usage: dict[str, int]  # accumulated input_tokens / output_tokens

@@ -5,6 +5,7 @@ from app.ai.prompts import classify as prompt
 from app.ai.providers.llm import LLMProvider
 from app.ai.schemas import Classification
 from app.ai.state import DocumentState
+from app.domain.documents.enums import WorkflowNode
 
 
 def make_classify_document(provider: LLMProvider):
@@ -14,7 +15,7 @@ def make_classify_document(provider: LLMProvider):
             provider, prompt.build_prompt(state["document_pages"]), Classification, prompt.SYSTEM
         )
         update = {"document_type": result.parsed.category, "usage": add_usage(state, result)}
-        log_node("classify_document", state, started, **update["usage"])
+        log_node(WorkflowNode.CLASSIFY_DOCUMENT, state, started, **update["usage"])
         return update
 
     return classify_document

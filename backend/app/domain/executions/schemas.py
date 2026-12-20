@@ -16,6 +16,13 @@ class ExecutionStatus(StrEnum):
     FAILED = "failed"
 
 
+class Decision(StrEnum):
+    """A person's answer in a Review."""
+
+    APPROVE = "approve"
+    REJECT = "reject"
+
+
 class IllegalStatusTransitionError(Exception):
     def __init__(self, current: ExecutionStatus, new: ExecutionStatus):
         super().__init__(f"Illegal Execution status transition: {current} -> {new}")

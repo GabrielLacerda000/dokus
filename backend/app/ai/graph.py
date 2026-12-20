@@ -13,15 +13,15 @@ from app.ai.nodes.human_review import (
 from app.ai.nodes.validate import validate_extraction_node
 from app.ai.providers.llm import LLMProvider
 from app.ai.state import DocumentState
-from app.domain.documents.enums import DocumentCategory
+from app.domain.documents.enums import DocumentCategory, WorkflowNode
 from app.domain.documents.schemas import Issue
-from app.domain.executions.schemas import route_after_validation
+from app.domain.executions.schemas import ExecutionStatus, route_after_validation
 
 
 def route_after_classification(state: DocumentState) -> str:
     if state["document_type"] == DocumentCategory.UNKNOWN:
-        return "finalize"
-    return "extract_information"
+        return WorkflowNode.FINALIZE
+    return WorkflowNode.EXTRACT_INFORMATION
 
 
 def route_after_validation_node(state: DocumentState) -> str:
@@ -44,7 +44,7 @@ def initial_state(document_id: str, pages: list[str]) -> DocumentState:
         "review_decision": None,
         "human_corrected_fields": [],
         "retry_count": 0,
-        "status": "running",
+        "status": ExecutionStatus.RUNNING.value,
         "final_report": None,
         "usage": {"input_tokens": 0, "output_tokens": 0},
     }
@@ -59,32 +59,32 @@ def build_graph(provider: LLMProvider, checkpointer: Any | None = None):
     checkpointer to be resumable.
     """
     graph = StateGraph(DocumentState)
-    graph.add_node("classify_document", make_classify_document(provider))
-    graph.add_node("extract_information", make_extract_information(provider))
-    graph.add_node("validate_extraction", validate_extraction_node)
-    graph.add_node("retry_extraction", make_retry_extraction(provider))
-    graph.add_node("human_review", human_review)
-    graph.add_node("apply_human_corrections", apply_human_corrections)
-    graph.add_node("finalize", make_finalize(provider))
+    graph.add_node(WorkflowNode.CLASSIFY_DOCUMENT, make_classify_document(provider))
+    graph.add_node(WorkflowNode.EXTRACT_INFORMATION, make_extract_information(provider))
+    graph.add_node(WorkflowNode.VALIDATE_EXTRACTION, validate_extraction_node)
+    graph.add_node(WorkflowNode.RETRY_EXTRACTION, make_retry_extraction(provider))
+    graph.add_node(WorkflowNode.HUMAN_REVIEW, human_review)
+    graph.add_node(WorkflowNode.APPLY_HUMAN_CORRECTIONS, apply_human_corrections)
+    graph.add_node(WorkflowNode.FINALIZE, make_finalize(provider))
 
-    graph.add_edge(START, "classify_document")
+    graph.add_edge(START, WorkflowNode.CLASSIFY_DOCUMENT)
     graph.add_conditional_edges(
-        "classify_document",
+        WorkflowNode.CLASSIFY_DOCUMENT,
         route_after_classification,
-        ["extract_information", "finalize"],
+        [WorkflowNode.EXTRACT_INFORMATION, WorkflowNode.FINALIZE],
     )
-    graph.add_edge("extract_information", "validate_extraction")
-    graph.add_edge("retry_extraction", "validate_extraction")
+    graph.add_edge(WorkflowNode.EXTRACT_INFORMATION, WorkflowNode.VALIDATE_EXTRACTION)
+    graph.add_edge(WorkflowNode.RETRY_EXTRACTION, WorkflowNode.VALIDATE_EXTRACTION)
     graph.add_conditional_edges(
-        "validate_extraction",
+        WorkflowNode.VALIDATE_EXTRACTION,
         route_after_validation_node,
-        ["finalize", "retry_extraction", "human_review"],
+        [WorkflowNode.FINALIZE, WorkflowNode.RETRY_EXTRACTION, WorkflowNode.HUMAN_REVIEW],
     )
     graph.add_conditional_edges(
-        "human_review", route_after_review, ["apply_human_corrections", END]
+        WorkflowNode.HUMAN_REVIEW, route_after_review, [WorkflowNode.APPLY_HUMAN_CORRECTIONS, END]
     )
-    graph.add_edge("apply_human_corrections", "finalize")
-    graph.add_edge("finalize", END)
+    graph.add_edge(WorkflowNode.APPLY_HUMAN_CORRECTIONS, WorkflowNode.FINALIZE)
+    graph.add_edge(WorkflowNode.FINALIZE, END)
     return graph.compile(checkpointer=checkpointer)
 
 

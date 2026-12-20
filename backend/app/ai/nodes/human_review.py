@@ -5,8 +5,9 @@ from langgraph.types import interrupt
 
 from app.ai.state import DocumentState
 from app.domain.documents.corrections import apply_corrections
-from app.domain.documents.enums import DocumentCategory
+from app.domain.documents.enums import DocumentCategory, WorkflowNode
 from app.domain.documents.schemas import Evidence
+from app.domain.executions.schemas import Decision, ExecutionStatus
 
 
 def human_review(state: DocumentState) -> dict:
@@ -23,14 +24,16 @@ def human_review(state: DocumentState) -> dict:
         }
     )
     update: dict[str, Any] = {"review_decision": decision}
-    if decision["decision"] == "reject":
-        update["status"] = "rejected"
+    if decision["decision"] == Decision.REJECT:
+        update["status"] = ExecutionStatus.REJECTED.value
     return update
 
 
 def route_after_review(state: DocumentState) -> str:
     decision = state["review_decision"]
-    return "apply_human_corrections" if decision and decision["decision"] == "approve" else END
+    if decision and decision["decision"] == Decision.APPROVE:
+        return WorkflowNode.APPLY_HUMAN_CORRECTIONS
+    return END
 
 
 async def apply_human_corrections(state: DocumentState) -> dict:

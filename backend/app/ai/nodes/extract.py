@@ -11,6 +11,7 @@ from app.ai.schemas import (
     InvoiceExtraction,
 )
 from app.ai.state import DocumentState
+from app.domain.documents.enums import WorkflowNode
 
 _SCHEMAS: dict[str, type[BaseModel]] = {
     "contract": ContractExtraction,
@@ -35,7 +36,7 @@ def make_extract_information(provider: LLMProvider):
             "evidence": [item.model_dump() for item in extraction.evidence],
             "usage": add_usage(state, result),
         }
-        log_node("extract_information", state, started, **update["usage"])
+        log_node(WorkflowNode.EXTRACT_INFORMATION, state, started, **update["usage"])
         return update
 
     return extract_information

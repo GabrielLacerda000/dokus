@@ -16,7 +16,7 @@ from app.core.logging import log_context_var
 from app.domain.documents.corrections import apply_corrections
 from app.domain.documents.enums import DocumentCategory
 from app.domain.documents.schemas import Evidence, Issue
-from app.domain.executions.schemas import ExecutionStatus
+from app.domain.executions.schemas import Decision, ExecutionStatus
 from app.models import Execution
 from app.repositories.executions import ExecutionRepository
 from app.services.document_parsing import parse_document
@@ -81,7 +81,7 @@ class ExecutionService:
     async def submit_review(
         self,
         execution_id: uuid.UUID,
-        decision: str,
+        decision: Decision,
         corrections: dict[str, Any] | None,
     ) -> dict[str, Any]:
         """Validate a Decision, claim the Execution atomically and return the resume value.
@@ -94,8 +94,8 @@ class ExecutionService:
             raise ExecutionNotFoundError
         if execution.status != ExecutionStatus.AWAITING_REVIEW:
             raise NotAwaitingReviewError
-        resume: dict[str, Any] = {"decision": decision}
-        if decision == "approve":
+        resume: dict[str, Any] = {"decision": Decision(decision).value}
+        if decision == Decision.APPROVE:
             resume["corrections"] = corrections or {}
         if corrections:
             state = await load_state(self._checkpointer, execution.thread_id)
@@ -249,7 +249,7 @@ async def resume_execution(
             final = await graph.ainvoke(
                 Command(resume=decision), {"configurable": {"thread_id": execution.thread_id}}
             )
-            if final["status"] == "rejected":
+            if final["status"] == ExecutionStatus.REJECTED:
                 await repository.reject(execution, document)
                 logger.info(
                     "execution rejected",

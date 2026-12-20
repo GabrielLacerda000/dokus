@@ -5,6 +5,8 @@ from app.ai.prompts import summarize as prompt
 from app.ai.providers.llm import LLMProvider
 from app.ai.schemas import Summary
 from app.ai.state import DocumentState
+from app.domain.documents.enums import WorkflowNode
+from app.domain.executions.schemas import ExecutionStatus
 
 
 def make_finalize(provider: LLMProvider):
@@ -19,7 +21,7 @@ def make_finalize(provider: LLMProvider):
         usage = add_usage(state, result)
         update = {
             "usage": usage,
-            "status": "completed",
+            "status": ExecutionStatus.COMPLETED.value,
             # finalize only writes the summary: it never touches extracted data, so human
             # Corrections applied earlier cannot be altered by model output.
             "final_report": {
@@ -27,7 +29,7 @@ def make_finalize(provider: LLMProvider):
                 "human_provided_fields": state["human_corrected_fields"],
             },
         }
-        log_node("finalize", state, started, **usage)
+        log_node(WorkflowNode.FINALIZE, state, started, **usage)
         return update
 
     return finalize
