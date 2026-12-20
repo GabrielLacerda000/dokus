@@ -1,0 +1,55 @@
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domain.executions.schemas import ExecutionStatus, transition_status
+from app.models import Document, Execution
+
+
+class ExecutionRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get(self, execution_id: uuid.UUID) -> Execution | None:
+        return await self._session.get(Execution, execution_id)
+
+    async def get_document(self, document_id: uuid.UUID) -> Document | None:
+        return await self._session.get(Document, document_id)
+
+    async def mark_running(self, execution: Execution) -> None:
+        execution.status = transition_status(
+            ExecutionStatus(execution.status), ExecutionStatus.RUNNING
+        )
+        await self._session.commit()
+
+    async def complete(
+        self,
+        execution: Execution,
+        document: Document,
+        *,
+        document_type: str | None,
+        extracted_data: dict[str, Any] | None,
+        validation_errors: list[dict[str, Any]],
+        final_report: dict[str, Any],
+        model_usage: dict[str, Any],
+    ) -> None:
+        execution.status = transition_status(
+            ExecutionStatus(execution.status), ExecutionStatus.COMPLETED
+        )
+        execution.extracted_data = extracted_data
+        execution.validation_errors = validation_errors
+        execution.final_report = final_report
+        execution.model_usage = model_usage
+        execution.completed_at = datetime.now(UTC)
+        document.document_type = document_type
+        await self._session.commit()
+
+    async def fail(self, execution: Execution, *, error: dict[str, str]) -> None:
+        execution.status = transition_status(
+            ExecutionStatus(execution.status), ExecutionStatus.FAILED
+        )
+        execution.final_report = {"error": error}
+        execution.completed_at = datetime.now(UTC)
+        await self._session.commit()

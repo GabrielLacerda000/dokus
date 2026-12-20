@@ -1,0 +1,40 @@
+import asyncio
+import logging
+import time
+from typing import Any
+
+from pydantic import BaseModel
+
+from app.ai.providers.llm import LLMProvider, LLMResult
+from app.ai.state import DocumentState
+
+logger = logging.getLogger("app.workflow")
+
+
+async def call_llm[T: BaseModel](
+    provider: LLMProvider, prompt: str, schema: type[T], system: str
+) -> LLMResult[T]:
+    """The provider is synchronous; run it off the event loop."""
+    return await asyncio.to_thread(provider.generate_structured, prompt, schema, system=system)
+
+
+def add_usage(state: DocumentState, result: LLMResult[Any]) -> dict[str, int]:
+    usage = state["usage"]
+    return {
+        "input_tokens": usage["input_tokens"] + result.usage.input_tokens,
+        "output_tokens": usage["output_tokens"] + result.usage.output_tokens,
+    }
+
+
+def log_node(node: str, state: DocumentState, started: float, **extra: Any) -> None:
+    """Identifiers, counts and timings only: never document content (PRD 11.4)."""
+    logger.info(
+        "workflow node finished",
+        extra={
+            "node": node,
+            "document_id": state["document_id"],
+            "retry_count": state["retry_count"],
+            "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+            **extra,
+        },
+    )

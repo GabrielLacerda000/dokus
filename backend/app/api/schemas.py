@@ -1,8 +1,10 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel
 
+from app.models import Execution
 from app.repositories.documents import DocumentWithStatus
 
 
@@ -26,4 +28,67 @@ class DocumentRead(BaseModel):
             status=row.status,
             execution_id=row.latest_execution_id,
             created_at=document.created_at,
+        )
+
+
+class IssueRead(BaseModel):
+    field: str
+    reason: str
+    extracted_value: Any = None
+
+
+class ExecutionRead(BaseModel):
+    id: uuid.UUID
+    document_id: uuid.UUID
+    status: str
+    document_type: str | None
+    issues: list[IssueRead]
+    error: str | None
+    created_at: datetime
+    completed_at: datetime | None
+
+    @classmethod
+    def from_execution(cls, execution: Execution, document_type: str | None) -> "ExecutionRead":
+        report = execution.final_report or {}
+        error = report.get("error")
+        return cls(
+            id=execution.id,
+            document_id=execution.document_id,
+            status=execution.status,
+            document_type=document_type,
+            issues=execution.validation_errors or [],
+            error=f"{error['type']}: {error['message']}" if error else None,
+            created_at=execution.created_at,
+            completed_at=execution.completed_at,
+        )
+
+
+class EvidenceRead(BaseModel):
+    field: str
+    quote: str
+    page: int
+
+
+class ExecutionResult(BaseModel):
+    execution_id: uuid.UUID
+    document_id: uuid.UUID
+    status: str
+    document_type: str | None
+    fields: dict[str, Any] | None
+    evidence: list[EvidenceRead]
+    issues: list[IssueRead]
+    summary: str | None
+
+    @classmethod
+    def from_execution(cls, execution: Execution, document_type: str | None) -> "ExecutionResult":
+        report = execution.final_report or {}
+        return cls(
+            execution_id=execution.id,
+            document_id=execution.document_id,
+            status=execution.status,
+            document_type=document_type,
+            fields=execution.extracted_data,
+            evidence=report.get("evidence", []),
+            issues=execution.validation_errors or [],
+            summary=report.get("summary"),
         )

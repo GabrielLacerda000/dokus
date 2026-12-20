@@ -7,7 +7,23 @@ from datetime import UTC, datetime
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 # Extra record attributes that are copied into the JSON line when present.
-_EXTRA_FIELDS = ("method", "path", "status_code", "duration_ms", "client_ip")
+_EXTRA_FIELDS = (
+    "method",
+    "path",
+    "status_code",
+    "duration_ms",
+    "client_ip",
+    "execution_id",
+    "document_id",
+    "node",
+    "status",
+    "llm_provider",
+    "llm_model",
+    "input_tokens",
+    "output_tokens",
+    "retry_count",
+    "issue_count",
+)
 
 
 class JsonFormatter(logging.Formatter):

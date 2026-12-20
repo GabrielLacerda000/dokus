@@ -1,0 +1,20 @@
+import time
+
+from app.ai.nodes.llm_calls import add_usage, call_llm, log_node
+from app.ai.prompts import classify as prompt
+from app.ai.providers.llm import LLMProvider
+from app.ai.schemas import Classification
+from app.ai.state import DocumentState
+
+
+def make_classify_document(provider: LLMProvider):
+    async def classify_document(state: DocumentState) -> dict:
+        started = time.perf_counter()
+        result = await call_llm(
+            provider, prompt.build_prompt(state["document_pages"]), Classification, prompt.SYSTEM
+        )
+        update = {"document_type": result.parsed.category, "usage": add_usage(state, result)}
+        log_node("classify_document", state, started, **update["usage"])
+        return update
+
+    return classify_document
