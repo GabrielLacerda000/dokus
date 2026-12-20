@@ -1,0 +1,74 @@
+import time
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types
+from pydantic import BaseModel
+
+from app.ai.providers.llm import LLMProviderError, LLMResult, TokenUsage
+
+MAX_RETRIES = 2
+BACKOFF_SECONDS = (0.5, 1.5)
+
+
+def _is_transient(exc: Exception) -> bool:
+    if isinstance(exc, genai_errors.ServerError | httpx.TimeoutException):
+        return True
+    return isinstance(exc, genai_errors.ClientError) and exc.code == 429
+
+
+class GeminiProvider:
+    """LLMProvider backed by the official google-genai SDK (structured JSON output)."""
+
+    def __init__(
+        self,
+        model: str,
+        api_key: str | None = None,
+        *,
+        client: Any = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._model = model
+        self._client = client if client is not None else genai.Client(api_key=api_key)
+        self._sleep = sleep
+
+    def generate_structured[T: BaseModel](
+        self, prompt: str, schema: type[T], *, system: str | None = None
+    ) -> LLMResult[T]:
+        config = types.GenerateContentConfig(
+            system_instruction=system,
+            response_mime_type="application/json",
+            response_schema=schema,
+        )
+        response = self._call_with_retries(prompt, config)
+
+        parsed = response.parsed
+        if not isinstance(parsed, schema):
+            raise LLMProviderError(f"Gemini output could not be parsed into {schema.__name__}")
+        meta = response.usage_metadata
+        usage = TokenUsage(
+            input_tokens=getattr(meta, "prompt_token_count", None) or 0,
+            output_tokens=getattr(meta, "candidates_token_count", None) or 0,
+        )
+        return LLMResult(parsed=parsed, usage=usage)
+
+    def _call_with_retries(self, prompt: str, config: types.GenerateContentConfig) -> Any:
+        for attempt in range(MAX_RETRIES + 1):
+            try:
+                return self._client.models.generate_content(
+                    model=self._model, contents=prompt, config=config
+                )
+            except Exception as exc:
+                if isinstance(exc, genai_errors.APIError) and not _is_transient(exc):
+                    raise LLMProviderError(f"Gemini request failed: {exc}") from exc
+                if not _is_transient(exc):
+                    raise
+                if attempt == MAX_RETRIES:
+                    raise LLMProviderError(
+                        f"Gemini request failed after {MAX_RETRIES + 1} attempts: {exc}"
+                    ) from exc
+                self._sleep(BACKOFF_SECONDS[attempt])
+        raise AssertionError("unreachable")
