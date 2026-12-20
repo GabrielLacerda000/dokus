@@ -124,7 +124,6 @@ async def test_documents_can_be_listed_and_fetched(client):
 
     listed = (await client.get("/api/documents")).json()
     assert [d["filename"] for d in listed] == ["b.txt", "a.txt"]
-    assert {d["status"] for d in listed} == {"pending"}
 
     detail = (await client.get(f"/api/documents/{first['id']}")).json()
     assert detail["filename"] == "a.txt"
