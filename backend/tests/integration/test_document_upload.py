@@ -150,9 +150,7 @@ async def test_document_status_derives_from_its_latest_execution(client):
     assert (await client.get("/api/documents")).json()[0]["status"] == "completed"
 
 
-async def test_an_oversized_upload_is_aborted_without_reading_the_whole_body(
-    client, monkeypatch
-):
+async def test_an_oversized_upload_is_aborted_without_reading_the_whole_body(client, monkeypatch):
     from starlette.datastructures import UploadFile
 
     limit = client._transport.app.state.settings.max_upload_bytes
@@ -168,9 +166,7 @@ async def test_an_oversized_upload_is_aborted_without_reading_the_whole_body(
     monkeypatch.setattr(UploadFile, "read", counting_read)
     body = b"a" * (limit * 3)
 
-    response = await client.post(
-        "/api/documents", files={"file": ("big.txt", body, "text/plain")}
-    )
+    response = await client.post("/api/documents", files={"file": ("big.txt", body, "text/plain")})
 
     assert response.status_code == 413
     assert bytes_read < len(body)  # stopped shortly after the limit

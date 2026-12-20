@@ -165,16 +165,19 @@ createdb docflow
 cp .env.example .env     # inside backend/
 ```
 
-`.env.example` has the LLM and logging variables. Add `DATABASE_URL` yourself (it is not in the example file), and fill in `LLM_API_KEY`:
+`.env.example` lists every variable with placeholders. Set `DATABASE_URL` to your database and fill in `LLM_API_KEY`; the other values can stay as they are:
 
 ```dotenv
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/docflow
+DATABASE_SCHEMA=
+STORAGE_DIR=storage
+MAX_UPLOAD_BYTES=10485760
 LLM_PROVIDER=gemini
 LLM_API_KEY=your-gemini-api-key
 LLM_MODEL=gemini-2.5-flash
 ```
 
-A `postgresql://` URL is converted to the `postgresql+psycopg://` driver automatically. `.env` is git-ignored; never commit it.
+An empty `DATABASE_SCHEMA` is the same as unset. A `postgresql://` URL is converted to the `postgresql+psycopg://` driver automatically. `.env` is git-ignored; never commit it.
 
 ### 4. Run the migrations
 

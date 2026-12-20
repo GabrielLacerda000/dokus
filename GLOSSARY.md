@@ -12,6 +12,8 @@ _Avoid_: File, upload
 What kind of document it is: `contract`, `invoice`, `commercial_proposal` or `unknown`. `unknown` is a valid answer, never a forced guess.
 _Avoid_: Document type, class
 
+The API and the database column are still named `document_type`; the field carries the Document category.
+
 **Execution**:
 One processing run of a Document. A Document can have many Executions.
 _Avoid_: Job, run, workflow instance

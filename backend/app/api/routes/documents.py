@@ -31,9 +31,7 @@ Scheduler = Annotated[WorkflowScheduler, Depends(get_scheduler)]
 
 
 @router.post("", status_code=202)
-async def upload_document(
-    file: UploadFile, service: Service, scheduler: Scheduler
-) -> DocumentRead:
+async def upload_document(file: UploadFile, service: Service, scheduler: Scheduler) -> DocumentRead:
     data = await read_limited(file, service.max_upload_bytes)
     try:
         row = await service.upload(file.filename or "document", data)
