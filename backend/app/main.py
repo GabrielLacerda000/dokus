@@ -11,6 +11,7 @@ from app.core.config import Settings
 from app.core.logging import configure_logging
 from app.db.checkpointer import open_checkpointer
 from app.db.session import create_engine, create_session_factory
+from app.services.executions import fail_interrupted_executions
 
 if sys.platform == "win32":
     # psycopg's async mode cannot run on Windows' default ProactorEventLoop.
@@ -28,6 +29,7 @@ def create_app() -> FastAPI:
         app.state.llm_provider = None  # built from settings on first run unless injected
         app.state.engine = engine
         app.state.session_factory = create_session_factory(engine)
+        await fail_interrupted_executions(app.state.session_factory)
         try:
             async with open_checkpointer(settings) as checkpointer:
                 app.state.checkpointer = checkpointer
