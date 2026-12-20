@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-The repo (DocFlow AI, in `docs/prd.md`) is at the very beginning. `backend/src/backend/__init__.py` is still the `uv init` stub and there is no frontend yet. `docs/prd.md` is the source of truth for scope and design. Read it before building anything, and treat it as a plan rather than a description of existing code. `samples/` is empty and presumably holds test documents.
+The repo (DocFlow AI, in `docs/prd.md`) is at the very beginning. The backend skeleton (`backend/app/`: health endpoint, request_id middleware, JSON access log) exists; there is no frontend yet. `docs/prd.md` is the source of truth for scope and design. Read it before building anything, and treat it as a plan rather than a description of existing code. `samples/` is empty and presumably holds test documents.
 
 DocFlow AI is a portfolio-scale document-intelligence app. A user uploads a PDF (selectable text) or TXT file. A LangGraph workflow classifies it as `contract`, `invoice`, `commercial_proposal` or `unknown`. It then extracts structured data, validates it deterministically, and pauses for human review when validation can't be resolved. OCR, scanned PDFs, DOCX and images are out of scope.
 
@@ -14,15 +14,14 @@ The backend is a Python 3.12+ project managed with **uv**, with a `uv_build` bac
 
 ```bash
 uv sync                          # install deps (including the dev group)
-uv run backend                   # run the placeholder entry point (backend:main)
 uv run pytest                    # all tests
 uv run pytest path/to/test_x.py::test_name   # a single test
 uv run ruff check . && uv run ruff format .  # lint / format
 uv run alembic upgrade head      # apply migrations (once alembic/ is initialized)
-uv run uvicorn <module>:app --reload         # serve the API (once main.py exists)
+uv run uvicorn app.main:app --reload         # serve the API
 ```
 
-The PRD's layout is `backend/app/`, run with `uvicorn app.main:app` and not packaged. The scaffolded `src/backend` stub and the `uv_build` backend are to be removed. The planned frontend (Vue 3 + TypeScript + Vite, tested with Vitest) is not scaffolded.
+The backend is an unpackaged app in `backend/app/`, run with `uvicorn app.main:app` (`[tool.uv] package = false`). The planned frontend (Vue 3 + TypeScript + Vite, tested with Vitest) is not scaffolded.
 
 ## Architecture (from the PRD)
 
