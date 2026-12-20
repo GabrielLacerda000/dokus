@@ -1,11 +1,15 @@
-from typing import Any
+from typing import Any, cast
 
 from langgraph.graph import END, START, StateGraph
 
 from app.ai.nodes.classify import make_classify_document
 from app.ai.nodes.extract import make_extract_information, make_retry_extraction
 from app.ai.nodes.finalize import make_finalize
-from app.ai.nodes.human_review import human_review
+from app.ai.nodes.human_review import (
+    apply_human_corrections,
+    human_review,
+    route_after_review,
+)
 from app.ai.nodes.validate import validate_extraction_node
 from app.ai.providers.llm import LLMProvider
 from app.ai.state import DocumentState
@@ -38,6 +42,7 @@ def initial_state(document_id: str, pages: list[str]) -> DocumentState:
         "evidence": [],
         "requires_review": False,
         "review_decision": None,
+        "human_corrected_fields": [],
         "retry_count": 0,
         "status": "running",
         "final_report": None,
@@ -48,6 +53,8 @@ def initial_state(document_id: str, pages: list[str]) -> DocumentState:
 def build_graph(provider: LLMProvider, checkpointer: Any | None = None):
     """classify -> extract -> validate -> (finalize | retry once | human_review).
 
+    ``human_review`` -> approve: apply_human_corrections -> finalize; reject: END (rejected).
+
     Unknown documents skip extraction. ``human_review`` pauses via ``interrupt()`` and needs a
     checkpointer to be resumable.
     """
@@ -57,6 +64,7 @@ def build_graph(provider: LLMProvider, checkpointer: Any | None = None):
     graph.add_node("validate_extraction", validate_extraction_node)
     graph.add_node("retry_extraction", make_retry_extraction(provider))
     graph.add_node("human_review", human_review)
+    graph.add_node("apply_human_corrections", apply_human_corrections)
     graph.add_node("finalize", make_finalize(provider))
 
     graph.add_edge(START, "classify_document")
@@ -72,7 +80,16 @@ def build_graph(provider: LLMProvider, checkpointer: Any | None = None):
         route_after_validation_node,
         ["finalize", "retry_extraction", "human_review"],
     )
-    # Applying the reviewer's decision (approve/reject) is wired by the review ticket (#8).
-    graph.add_edge("human_review", END)
+    graph.add_conditional_edges(
+        "human_review", route_after_review, ["apply_human_corrections", END]
+    )
+    graph.add_edge("apply_human_corrections", "finalize")
     graph.add_edge("finalize", END)
     return graph.compile(checkpointer=checkpointer)
+
+
+async def load_state(checkpointer: Any, thread_id: str) -> DocumentState:
+    """Read the checkpointed state of a (paused) run; no node runs, so no provider is needed."""
+    graph = build_graph(cast(LLMProvider, None), checkpointer)
+    snapshot = await graph.aget_state({"configurable": {"thread_id": thread_id}})
+    return cast(DocumentState, snapshot.values)

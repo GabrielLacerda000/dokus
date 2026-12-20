@@ -12,6 +12,7 @@ class DocumentState(TypedDict):
 
     requires_review: bool
     review_decision: dict[str, Any] | None
+    human_corrected_fields: list[str]  # fields whose value a reviewer supplied
 
     retry_count: int
     status: str

@@ -20,7 +20,12 @@ def make_finalize(provider: LLMProvider):
         update = {
             "usage": usage,
             "status": "completed",
-            "final_report": {"summary": result.parsed.text},
+            # finalize only writes the summary: it never touches extracted data, so human
+            # Corrections applied earlier cannot be altered by model output.
+            "final_report": {
+                "summary": result.parsed.text,
+                "human_provided_fields": state["human_corrected_fields"],
+            },
         }
         log_node("finalize", state, started, **usage)
         return update

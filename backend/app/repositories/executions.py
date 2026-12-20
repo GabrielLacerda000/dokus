@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.executions.schemas import ExecutionStatus, transition_status
@@ -78,5 +78,26 @@ class ExecutionRepository:
             ExecutionStatus(execution.status), ExecutionStatus.FAILED
         )
         execution.final_report = {"error": error}
+        execution.completed_at = datetime.now(UTC)
+        await self._session.commit()
+
+    async def claim_for_resume(self, execution_id: uuid.UUID, review_data: dict[str, Any]) -> bool:
+        """Atomically move ``awaiting_review`` -> ``running``; only one caller can win."""
+        transition_status(ExecutionStatus.AWAITING_REVIEW, ExecutionStatus.RUNNING)
+        result = await self._session.execute(
+            update(Execution)
+            .where(
+                Execution.id == execution_id,
+                Execution.status == str(ExecutionStatus.AWAITING_REVIEW),
+            )
+            .values(status=str(ExecutionStatus.RUNNING), review_data=review_data)
+        )
+        await self._session.commit()
+        return result.rowcount == 1
+
+    async def reject(self, execution: Execution, document: Document) -> None:
+        execution.status = transition_status(
+            ExecutionStatus(execution.status), ExecutionStatus.REJECTED
+        )
         execution.completed_at = datetime.now(UTC)
         await self._session.commit()

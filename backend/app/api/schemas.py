@@ -1,8 +1,8 @@
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from app.models import Execution
 from app.repositories.documents import DocumentWithStatus
@@ -78,6 +78,7 @@ class ExecutionResult(BaseModel):
     evidence: list[EvidenceRead]
     issues: list[IssueRead]
     summary: str | None
+    human_provided_fields: list[str]
 
     @classmethod
     def from_execution(cls, execution: Execution, document_type: str | None) -> "ExecutionResult":
@@ -91,4 +92,18 @@ class ExecutionResult(BaseModel):
             evidence=report.get("evidence", []),
             issues=execution.validation_errors or [],
             summary=report.get("summary"),
+            human_provided_fields=report.get("human_provided_fields", []),
         )
+
+
+class ReviewRequest(BaseModel):
+    """A Decision on an Execution awaiting Review; never raw graph state."""
+
+    decision: Literal["approve", "reject"]
+    corrections: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def reject_takes_no_corrections(self) -> Self:
+        if self.decision == "reject" and self.corrections:
+            raise ValueError("a reject decision accepts no corrections")
+        return self

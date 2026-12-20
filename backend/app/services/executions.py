@@ -4,19 +4,37 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from langgraph.types import Command
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.ai.graph import build_graph, initial_state
+from app.ai.graph import build_graph, initial_state, load_state
 from app.ai.providers.factory import build_llm_provider
 from app.ai.providers.llm import LLMProvider
 from app.core.config import Settings
 from app.core.logging import log_context_var
+from app.domain.documents.corrections import apply_corrections
+from app.domain.documents.enums import DocumentCategory
+from app.domain.documents.schemas import Evidence, Issue
 from app.domain.executions.schemas import ExecutionStatus
 from app.models import Execution
 from app.repositories.executions import ExecutionRepository
 from app.services.document_parsing import parse_document
 
 logger = logging.getLogger("app.workflow")
+
+
+class ExecutionNotFoundError(Exception):
+    pass
+
+
+class NotAwaitingReviewError(Exception):
+    """The Execution is not (or is no longer) awaiting Review."""
+
+
+class InvalidCorrectionsError(Exception):
+    def __init__(self, issues: list[Issue]) -> None:
+        super().__init__("invalid corrections")
+        self.issues = issues
 
 
 class ExecutionService:
@@ -31,6 +49,43 @@ class ExecutionService:
     async def document_type(self, execution: Execution) -> str | None:
         document = await self._repository.get_document(execution.document_id)
         return document.document_type if document else None
+
+    async def submit_review(
+        self,
+        execution_id: uuid.UUID,
+        decision: str,
+        corrections: dict[str, Any] | None,
+        *,
+        checkpointer: Any,
+    ) -> dict[str, Any]:
+        """Validate a Decision, claim the Execution atomically and return the resume value.
+
+        Corrections are validated before anything changes; the ``awaiting_review`` -> ``running``
+        claim is a conditional UPDATE, so only one concurrent submission can resume the graph.
+        """
+        execution = await self._repository.get(execution_id)
+        if execution is None:
+            raise ExecutionNotFoundError
+        if execution.status != ExecutionStatus.AWAITING_REVIEW:
+            raise NotAwaitingReviewError
+        resume: dict[str, Any] = {"decision": decision}
+        if decision == "approve":
+            resume["corrections"] = corrections or {}
+        if corrections:
+            state = await load_state(checkpointer, execution.thread_id)
+            result = apply_corrections(
+                DocumentCategory(state["document_type"]),
+                state["extracted_data"] or {},
+                [Evidence(**item) for item in state["evidence"]],
+                state["document_pages"],
+                corrections,
+            )
+            if result.issues:
+                raise InvalidCorrectionsError(result.issues)
+            resume["corrections"] = result.corrections
+        if not await self._repository.claim_for_resume(execution_id, resume):
+            raise NotAwaitingReviewError
+        return resume
 
 
 async def run_execution(
@@ -127,6 +182,94 @@ async def run_execution(
                 extra={
                     "status": ExecutionStatus.FAILED,
                     "retry_count": retry_count,
+                    "error_type": type(exc).__name__,
+                    "error_message": str(exc),
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+                },
+            )
+        finally:
+            log_context_var.reset(context_token)
+
+
+async def resume_execution(
+    execution_id: uuid.UUID,
+    decision: dict[str, Any],
+    *,
+    session_factory: async_sessionmaker,
+    settings: Settings,
+    provider: LLMProvider | None,
+    checkpointer: Any,
+) -> None:
+    """Background task: resume a claimed (``running``) Execution from its checkpoint.
+
+    Own database session, like ``run_execution``. Never logs corrections or extracted values.
+    """
+    started = time.perf_counter()
+    async with session_factory() as session:
+        repository = ExecutionRepository(session)
+        execution = await repository.get(execution_id)
+        if execution is None or execution.status != ExecutionStatus.RUNNING:
+            return
+        document = await repository.get_document(execution.document_id)
+        context_token = log_context_var.set(
+            {
+                "execution_id": str(execution_id),
+                "document_id": str(execution.document_id),
+                "llm_provider": settings.llm_provider,
+                "llm_model": settings.llm_model,
+            }
+        )
+        try:
+            llm = provider or build_llm_provider(settings)
+            graph = build_graph(llm, checkpointer)
+            final = await graph.ainvoke(
+                Command(resume=decision), {"configurable": {"thread_id": execution.thread_id}}
+            )
+            if final["status"] == "rejected":
+                await repository.reject(execution, document)
+                logger.info(
+                    "execution rejected",
+                    extra={
+                        "status": ExecutionStatus.REJECTED,
+                        "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+                    },
+                )
+                return
+            usage = {
+                **final["usage"],
+                "provider": settings.llm_provider,
+                "model": settings.llm_model,
+            }
+            await repository.complete(
+                execution,
+                document,
+                document_type=final["document_type"],
+                extracted_data=final["extracted_data"],
+                validation_errors=final["validation_errors"],
+                final_report={**final["final_report"], "evidence": final["evidence"]},
+                model_usage=usage,
+            )
+            logger.info(
+                "execution finished",
+                extra={
+                    "status": ExecutionStatus.COMPLETED,
+                    "retry_count": final["retry_count"],
+                    "human_corrected_count": len(final["human_corrected_fields"]),
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+                    **final["usage"],
+                },
+            )
+        except Exception as exc:
+            await session.rollback()
+            execution = await repository.get(execution_id)
+            await repository.fail(
+                execution, error={"type": type(exc).__name__, "message": str(exc)}
+            )
+            logger.error(
+                "execution failed",
+                exc_info=True,
+                extra={
+                    "status": ExecutionStatus.FAILED,
                     "error_type": type(exc).__name__,
                     "error_message": str(exc),
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
