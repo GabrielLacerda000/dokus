@@ -13,7 +13,17 @@ pytestmark = pytest.mark.integration
 
 VALID_CNPJ = "11.222.333/0001-81"
 BAD_CNPJ = "11.111.111/1111-11"
-INVOICE_TEXT = f"Nota fiscal. Emitente: Loja X, CNPJ {BAD_CNPJ}. Total: 100.00"
+INVOICE_TEXT = (
+    f"Nota fiscal. Emitente: Loja X, CNPJ {BAD_CNPJ}. Destinatario: Cliente Y. "
+    "Data: 2026-01-10. Total: 100.00"
+)
+INVOICE_EVIDENCE = [
+    Evidence(field="issuer", quote="Emitente: Loja X", page=1),
+    Evidence(field="recipient", quote="Destinatario: Cliente Y", page=1),
+    Evidence(field="issuer_tax_id", quote="CNPJ", page=1),
+    Evidence(field="total_amount", quote="Total: 100.00", page=1),
+    Evidence(field="issue_date", quote="Data: 2026-01-10", page=1),
+]
 
 
 def invoice_extraction(tax_id: str = BAD_CNPJ) -> InvoiceExtraction:
@@ -25,7 +35,7 @@ def invoice_extraction(tax_id: str = BAD_CNPJ) -> InvoiceExtraction:
             total_amount="100.00",
             issue_date="2026-01-10",
         ),
-        evidence=[Evidence(field="issuer", quote="Emitente: Loja X", page=1)],
+        evidence=INVOICE_EVIDENCE,
     )
 
 
@@ -74,7 +84,12 @@ async def test_approve_with_corrections_completes_with_the_corrected_values(clie
     assert result["fields"]["issuer"] == "Loja X"
     assert result["summary"] == "Nota fiscal revisada."
     assert result["human_provided_fields"] == ["issuer_tax_id"]
-    assert result["evidence"] == [{"field": "issuer", "quote": "Emitente: Loja X", "page": 1}]
+    assert {item["field"] for item in result["evidence"]} == {
+        "issuer",
+        "recipient",
+        "total_amount",
+        "issue_date",
+    }  # the corrected field's model quote is dropped
     document = (await client.get(f"/api/executions/{execution_id}")).json()["document_id"]
     assert (await client.get(f"/api/documents/{document}")).json()["status"] == "completed"
     # classify + extract + retry before the pause, then only the summary: no re-extraction

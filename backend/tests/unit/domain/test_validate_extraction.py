@@ -45,8 +45,16 @@ def proposal(**overrides):
     return {**data, **overrides}
 
 
-def issues_for(category, data, evidence=(), pages=("",)):
-    return validate_extraction(category, data, list(evidence), list(pages))
+def issues_for(category, data, evidence=(), pages=("",), **kwargs):
+    """Validate with every populated field backed by evidence, unless ``evidence`` covers it."""
+    given = list(evidence)
+    backed = {e.field for e in given}
+    filler = [
+        Evidence(field=name, quote="", page=1)
+        for name, value in data.items()
+        if not (value is None or str(value).strip() in ("", "[]")) and name not in backed
+    ]
+    return validate_extraction(category, data, given + filler, list(pages), **kwargs)
 
 
 def fields(issues):
@@ -174,3 +182,40 @@ def test_evidence_citing_a_nonexistent_page_is_an_issue():
     (issue,) = issues_for(C.CONTRACT, contract(), ev, PAGES)
     assert issue.field == "subject"
     assert issue.extracted_value == "Software maintenance"
+
+
+def test_a_populated_field_without_evidence_is_an_issue():
+    ev = [Evidence(field="parties", quote="", page=1)]
+    issues = validate_extraction(C.CONTRACT, contract(), ev, ["x"])
+    assert fields(issues) == {"subject", "total_amount", "start_date", "end_date", "duration"}
+    assert all(i.reason == "no supporting evidence" for i in issues)
+    assert next(i for i in issues if i.field == "subject").extracted_value == "Software maintenance"
+
+
+def test_a_blank_field_does_not_need_evidence():
+    data = contract(total_amount=None, start_date=None, end_date=None, duration=None)
+    ev = [Evidence(field="parties", quote="", page=1), Evidence(field="subject", quote="", page=1)]
+    assert validate_extraction(C.CONTRACT, data, ev, ["x"]) == []
+
+
+def test_evidence_for_a_field_that_is_not_in_the_data_is_an_issue():
+    data = contract(duration=None)
+    ev = [Evidence(field="duration", quote="12 months", page=1)]
+    issues = issues_for(C.CONTRACT, data, ev, ["12 months"])
+    (issue,) = issues
+    assert issue.field == "duration"
+    assert "not in the extracted data" in issue.reason
+
+
+def test_evidence_for_an_unknown_field_name_is_an_issue():
+    ev = [Evidence(field="colour", quote="blue", page=1)]
+    (issue,) = issues_for(C.CONTRACT, contract(), ev, ["blue"])
+    assert issue.field == "colour"
+
+
+def test_human_provided_fields_do_not_need_evidence():
+    ev = [Evidence(field="subject", quote="", page=1)]
+    data = contract(parties=["Acme"], total_amount=None, start_date=None, end_date=None)
+    data["duration"] = None
+    issues = validate_extraction(C.CONTRACT, data, ev, ["x"], human_fields=["parties"])
+    assert issues == []

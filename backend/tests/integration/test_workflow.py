@@ -23,6 +23,15 @@ CONTRACT_TEXT = (
 )
 
 
+INVOICE_EVIDENCE = [
+    Evidence(field="issuer", quote="Emitente: Loja X", page=1),
+    Evidence(field="recipient", quote="Destinatario: Cliente Y", page=1),
+    Evidence(field="issuer_tax_id", quote="CNPJ", page=1),
+    Evidence(field="total_amount", quote="Total: 100.00", page=1),
+    Evidence(field="issue_date", quote="Data: 2026-01-10", page=1),
+]
+
+
 def contract_extraction(**overrides) -> ContractExtraction:
     data = ContractData(
         parties=["Acme Ltda", "Beta SA"],
@@ -130,7 +139,7 @@ async def test_a_missing_llm_configuration_also_ends_as_failed(client):
 
 
 async def test_an_invoice_with_an_invalid_tax_id_waits_for_review_with_issues(client, use_llm):
-    text = "Nota fiscal. Emitente: Loja X, CNPJ 11.111.111/1111-11. Total: 100.00"
+    text = INVOICE_TEXT
     use_llm(
         Classification(category="invoice"),
         InvoiceExtraction(
@@ -141,7 +150,7 @@ async def test_an_invoice_with_an_invalid_tax_id_waits_for_review_with_issues(cl
                 total_amount="100.00",
                 issue_date="2026-01-10",
             ),
-            evidence=[Evidence(field="issuer", quote="Emitente: Loja X", page=1)],
+            evidence=INVOICE_EVIDENCE,
         ),
     )
 
@@ -193,7 +202,10 @@ async def test_workflow_logs_nodes_without_leaking_document_content(client, use_
 
 
 VALID_CNPJ = "11.222.333/0001-81"
-INVOICE_TEXT = f"Nota fiscal. Emitente: Loja X, CNPJ {VALID_CNPJ}. Total: 100.00"
+INVOICE_TEXT = (
+    f"Nota fiscal. Emitente: Loja X, CNPJ {VALID_CNPJ}. Destinatario: Cliente Y. "
+    "Data: 2026-01-10. Total: 100.00"
+)
 
 
 def invoice_extraction(tax_id: str) -> InvoiceExtraction:
@@ -205,7 +217,7 @@ def invoice_extraction(tax_id: str) -> InvoiceExtraction:
             total_amount="100.00",
             issue_date="2026-01-10",
         ),
-        evidence=[Evidence(field="issuer", quote="Emitente: Loja X", page=1)],
+        evidence=INVOICE_EVIDENCE,
     )
 
 

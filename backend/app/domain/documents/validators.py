@@ -1,7 +1,7 @@
 """Deterministic validators for extracted Document data."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -168,18 +168,47 @@ def _check_cross_fields(category: DocumentCategory, data: dict[str, Any]) -> lis
 
 
 def _check_evidence(
-    data: dict[str, Any], evidence: Sequence[Evidence], pages: Sequence[str]
+    data: dict[str, Any],
+    evidence: Sequence[Evidence],
+    pages: Sequence[str],
+    human_fields: Collection[str],
 ) -> list[Issue]:
+    """Every populated field needs a quote that is really on the cited page.
+
+    Fields a reviewer supplied (``human_fields``) are exempt: their model quote was dropped on
+    purpose. Evidence for a field that is not populated in the data is flagged, not ignored.
+    """
     issues: list[Issue] = []
+    populated = {name for name, value in data.items() if not _is_blank(value)}
     for item in evidence:
-        value = data.get(item.field, item.quote)
-        if not 1 <= item.page <= len(pages):
-            reason = f"evidence cites page {item.page}, which does not exist"
+        if item.field not in populated:
+            issues.append(
+                Issue(
+                    field=item.field,
+                    reason="evidence refers to a field that is not in the extracted data",
+                )
+            )
+        elif not 1 <= item.page <= len(pages):
+            issues.append(
+                Issue(
+                    field=item.field,
+                    reason=f"evidence cites page {item.page}, which does not exist",
+                    extracted_value=data[item.field],
+                )
+            )
         elif _normalise(item.quote) not in _normalise(pages[item.page - 1]):
-            reason = f"evidence quote not found on page {item.page}"
-        else:
-            continue
-        issues.append(Issue(field=item.field, reason=reason, extracted_value=value))
+            issues.append(
+                Issue(
+                    field=item.field,
+                    reason=f"evidence quote not found on page {item.page}",
+                    extracted_value=data[item.field],
+                )
+            )
+    backed = {item.field for item in evidence}
+    for name in sorted(populated - backed - set(human_fields)):
+        issues.append(
+            Issue(field=name, reason="no supporting evidence", extracted_value=data[name])
+        )
     return issues
 
 
@@ -188,6 +217,8 @@ def validate_extraction(
     data: dict[str, Any],
     evidence: Sequence[Evidence],
     pages: Sequence[str],
+    *,
+    human_fields: Collection[str] = (),
 ) -> list[Issue]:
     """Run every deterministic rule and return the Issues found (empty when valid)."""
     if category is DocumentCategory.UNKNOWN:
@@ -224,5 +255,5 @@ def validate_extraction(
             issues.append(issue)
 
     issues += _check_cross_fields(category, data)
-    issues += _check_evidence(data, evidence, pages)
+    issues += _check_evidence(data, evidence, pages, human_fields)
     return issues
