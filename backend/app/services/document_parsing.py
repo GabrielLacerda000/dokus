@@ -1,11 +1,26 @@
 import io
+from dataclasses import dataclass
 
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
-from app.domain.documents import InvalidDocumentError, ParsedDocument
-
 PDF_MAGIC = b"%PDF-"
+
+
+class InvalidDocumentError(Exception):
+    """The uploaded file cannot be processed. ``status_code`` is the HTTP status to answer with."""
+
+    def __init__(self, message: str, status_code: int = 422) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+@dataclass(frozen=True)
+class ParsedDocument:
+    mime_type: str
+    extension: str
+    pages: list[str]
 
 
 def parse_document(data: bytes, *, max_bytes: int) -> ParsedDocument:

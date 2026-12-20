@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 
 from app.api.deps import get_document_service
 from app.api.schemas import DocumentRead
-from app.domain.documents import InvalidDocumentError
+from app.services.document_parsing import InvalidDocumentError
 from app.services.documents import DocumentService
 
 router = APIRouter(prefix="/documents", tags=["documents"])

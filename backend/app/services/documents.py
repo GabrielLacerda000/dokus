@@ -2,7 +2,7 @@ import uuid
 from pathlib import Path
 
 from app.core.config import Settings
-from app.domain.executions import ExecutionStatus
+from app.domain.executions.schemas import ExecutionStatus
 from app.models import Document, Execution
 from app.repositories.documents import DocumentRepository, DocumentWithStatus
 from app.services.document_parsing import parse_document
