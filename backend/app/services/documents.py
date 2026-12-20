@@ -1,0 +1,47 @@
+import uuid
+from pathlib import Path
+
+from app.core.config import Settings
+from app.domain.executions import ExecutionStatus
+from app.models import Document, Execution
+from app.repositories.documents import DocumentRepository, DocumentWithStatus
+from app.services.document_parsing import parse_document
+from app.services.storage import FileStorage
+
+
+class DocumentService:
+    def __init__(
+        self, repository: DocumentRepository, storage: FileStorage, settings: Settings
+    ) -> None:
+        self._repository = repository
+        self._storage = storage
+        self._max_bytes = settings.max_upload_bytes
+
+    async def upload(self, filename: str, data: bytes) -> DocumentWithStatus:
+        parsed = parse_document(data, max_bytes=self._max_bytes)
+        document_id = uuid.uuid4()
+        path = self._storage.save(document_id, parsed.extension, data)
+        document = Document(
+            id=document_id,
+            filename=filename,
+            file_path=str(path),
+            mime_type=parsed.mime_type,
+        )
+        execution = Execution(
+            id=uuid.uuid4(),
+            document_id=document_id,
+            thread_id=uuid.uuid4().hex,
+            status=ExecutionStatus.PENDING,
+        )
+        try:
+            await self._repository.add(document, execution)
+        except Exception:
+            Path(path).unlink(missing_ok=True)
+            raise
+        return DocumentWithStatus(document, execution.id, execution.status)
+
+    async def list(self) -> list[DocumentWithStatus]:
+        return await self._repository.list()
+
+    async def get(self, document_id: uuid.UUID) -> DocumentWithStatus | None:
+        return await self._repository.get(document_id)
