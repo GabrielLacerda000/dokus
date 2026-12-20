@@ -28,6 +28,7 @@ _EXTRA_FIELDS = (
     "issue_count",
     "error_type",
     "error_message",
+    "error_stack",
 )
 
 

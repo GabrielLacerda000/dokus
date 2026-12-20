@@ -274,3 +274,34 @@ async def test_the_paused_state_survives_in_the_checkpointer_tables(client, use_
         )
     assert rows.scalar_one() > 0
     assert thread_ids.scalar_one() == document["execution_id"]
+
+
+async def test_a_failure_whose_message_echoes_document_text_leaks_nowhere(client, use_llm, capsys):
+    use_llm(ValueError("could not parse: Acme Ltda e Beta SA, CPF 123.456.789-09"))
+
+    document = await upload(client, "contrato.txt", CONTRACT_TEXT.encode())
+
+    out = capsys.readouterr().out
+    execution = (await client.get(f"/api/executions/{document['execution_id']}")).json()
+    assert execution["status"] == "failed"
+    assert "ValueError" in execution["error"]
+    assert "Acme" not in execution["error"]
+    assert "Acme" not in out
+    assert "123.456.789-09" not in out
+    failed = next(
+        json.loads(line)
+        for line in out.splitlines()
+        if line.startswith("{") and json.loads(line)["message"] == "execution failed"
+    )
+    assert failed["error_type"] == "ValueError"
+
+
+async def test_a_long_provider_error_message_is_truncated(client, use_llm):
+    use_llm(LLMProviderError("overloaded " * 200))
+
+    document = await upload(client, "contrato.txt", CONTRACT_TEXT.encode())
+
+    execution = (await client.get(f"/api/executions/{document['execution_id']}")).json()
+    assert execution["status"] == "failed"
+    assert execution["error"].startswith("LLMProviderError: overloaded")
+    assert len(execution["error"]) < 400

@@ -1,5 +1,6 @@
 import logging
 import time
+import traceback
 import uuid
 from pathlib import Path
 from typing import Any
@@ -9,7 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.ai.graph import build_graph, initial_state, load_state
 from app.ai.providers.factory import build_llm_provider
-from app.ai.providers.llm import LLMProvider
+from app.ai.providers.llm import LLMProvider, LLMProviderError
 from app.core.config import Settings
 from app.core.logging import log_context_var
 from app.domain.documents.corrections import apply_corrections
@@ -21,6 +22,32 @@ from app.repositories.executions import ExecutionRepository
 from app.services.document_parsing import parse_document
 
 logger = logging.getLogger("app.workflow")
+
+
+MAX_ERROR_MESSAGE_LENGTH = 300
+GENERIC_ERROR_MESSAGE = "the workflow failed unexpectedly"
+
+
+def safe_error(exc: BaseException) -> dict[str, str]:
+    """The only description of a workflow failure that is stored, returned or logged.
+
+    Exception messages can echo document text, extracted values or keys (Pydantic validation
+    errors do), so only ``LLMProviderError`` messages, which we write, are kept (length-limited).
+    """
+    message = GENERIC_ERROR_MESSAGE
+    if isinstance(exc, LLMProviderError):
+        message = str(exc)[:MAX_ERROR_MESSAGE_LENGTH]
+    return {"type": type(exc).__name__, "message": message}
+
+
+def error_log_extra(exc: BaseException) -> dict[str, str]:
+    """Log fields for a workflow failure: safe message plus a frames-only stack (no values)."""
+    error = safe_error(exc)
+    return {
+        "error_type": error["type"],
+        "error_message": error["message"],
+        "error_stack": "".join(traceback.format_tb(exc.__traceback__)),
+    }
 
 
 class ExecutionNotFoundError(Exception):
@@ -174,16 +201,14 @@ async def run_execution(
             await session.rollback()
             execution = await repository.get(execution_id)
             await repository.fail(
-                execution, error={"type": type(exc).__name__, "message": str(exc)}
+                execution, error=safe_error(exc)
             )
             logger.error(
                 "execution failed",
-                exc_info=True,
                 extra={
                     "status": ExecutionStatus.FAILED,
                     "retry_count": retry_count,
-                    "error_type": type(exc).__name__,
-                    "error_message": str(exc),
+                    **error_log_extra(exc),
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                 },
             )
@@ -263,15 +288,13 @@ async def resume_execution(
             await session.rollback()
             execution = await repository.get(execution_id)
             await repository.fail(
-                execution, error={"type": type(exc).__name__, "message": str(exc)}
+                execution, error=safe_error(exc)
             )
             logger.error(
                 "execution failed",
-                exc_info=True,
                 extra={
                     "status": ExecutionStatus.FAILED,
-                    "error_type": type(exc).__name__,
-                    "error_message": str(exc),
+                    **error_log_extra(exc),
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                 },
             )
