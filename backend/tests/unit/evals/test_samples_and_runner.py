@@ -1,0 +1,60 @@
+import re
+from collections import Counter
+from pathlib import Path
+
+from app.ai.graph import build_graph
+from app.ai.providers.fake import FakeLLMProvider
+from app.ai.providers.llm import TokenUsage
+from app.ai.schemas import Classification, InvoiceExtraction, Summary
+from app.domain.documents.schemas import InvoiceData, LineItem
+from app.domain.documents.validators import is_valid_cnpj
+from app.evals.dataset import load_samples
+from app.evals.runner import run_sample
+from app.services.document_parsing import parse_document
+
+SAMPLES_DIR = Path(__file__).resolve().parents[4] / "samples"
+CNPJ = re.compile(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}")
+
+
+def test_sample_set_has_the_agreed_coverage():
+    samples = load_samples(SAMPLES_DIR)
+
+    categories = Counter(s.expected.category for s in samples)
+    assert 9 <= len(samples) <= 12
+    assert categories["unknown"] >= 2
+    assert all(categories[c] >= 2 for c in ("contract", "invoice", "commercial_proposal"))
+    assert sum(1 for s in samples if s.expected.issues) >= 2
+    assert {s.path.suffix for s in samples} == {".txt", ".pdf"}
+
+
+def test_every_sample_is_parseable_and_only_trap_cnpjs_are_invalid():
+    for sample in load_samples(SAMPLES_DIR):
+        pages = parse_document(sample.path.read_bytes(), max_bytes=1_000_000).pages
+        cnpjs = CNPJ.findall(" ".join(pages))
+        invalid = [c for c in cnpjs if not is_valid_cnpj(c)]
+        assert bool(invalid) == ("issuer_tax_id" in sample.expected.issues), sample.name
+
+
+async def test_runner_measures_a_sample_through_the_real_graph_with_a_fake_provider():
+    sample = next(s for s in load_samples(SAMPLES_DIR) if s.name == "fatura_servicos_ti")
+    fake = FakeLLMProvider(
+        [
+            Classification(category="invoice"),
+            InvoiceExtraction(
+                data=InvoiceData(
+                    issuer="Nuvem Azul Informática Ltda.",
+                    items=[LineItem(amount="1200.00")],
+                )
+            ),
+            Summary(text="Resumo"),
+        ],
+        usage=TokenUsage(input_tokens=10, output_tokens=2),
+    )
+
+    result = await run_sample(build_graph(fake), sample)
+
+    assert result.error is None
+    assert result.category == "invoice"
+    assert result.data["issuer"] == "Nuvem Azul Informática Ltda."
+    assert "recipient" in result.issue_fields  # required field left out by the fake
+    assert (result.input_tokens, result.output_tokens) == (30, 6)

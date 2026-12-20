@@ -1,0 +1,17 @@
+{
+  "category": "commercial_proposal",
+  "fields": {
+    "company": "Solar Prime Engenharia Ltda.",
+    "services": [
+      {
+        "amount": "3200.00"
+      },
+      {
+        "amount": "18500.00"
+      }
+    ],
+    "total_price": "21700.00",
+    "document_date": "2024-06-10",
+    "expiration_date": "2024-07-15"
+  }
+}
