@@ -6,18 +6,19 @@ from pathlib import Path
 from typing import Any
 
 from langgraph.types import Command
-from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.graph import build_graph, initial_state, load_state
 from app.ai.providers.factory import build_llm_provider
 from app.ai.providers.llm import LLMProvider, LLMProviderError
 from app.core.config import Settings
 from app.core.logging import log_context_var
+from app.core.timing import elapsed_ms
 from app.domain.documents.corrections import apply_corrections
 from app.domain.documents.enums import DocumentCategory
 from app.domain.documents.schemas import Evidence, Issue
 from app.domain.executions.schemas import Decision, ExecutionStatus
-from app.models import Execution
+from app.models import Document, Execution
 from app.repositories.executions import ExecutionRepository
 from app.services.document_parsing import parse_document
 
@@ -114,6 +115,62 @@ class ExecutionService:
         return resume
 
 
+def _bind_log_context(execution: Execution, settings: Settings):
+    return log_context_var.set(
+        {
+            "execution_id": str(execution.id),
+            "document_id": str(execution.document_id),
+            "llm_provider": settings.llm_provider,
+            "llm_model": settings.llm_model,
+        }
+    )
+
+
+def _usage(final: dict[str, Any], settings: Settings) -> dict[str, Any]:
+    return {**final["usage"], "provider": settings.llm_provider, "model": settings.llm_model}
+
+
+async def _complete(
+    repository: ExecutionRepository,
+    execution: Execution,
+    document: Document,
+    final: dict[str, Any],
+    settings: Settings,
+) -> None:
+    await repository.complete(
+        execution,
+        document,
+        document_type=final["document_type"],
+        extracted_data=final["extracted_data"],
+        validation_errors=final["validation_errors"],
+        final_report={**final["final_report"], "evidence": final["evidence"]},
+        model_usage=_usage(final, settings),
+    )
+
+
+async def _fail(
+    session: AsyncSession,
+    repository: ExecutionRepository,
+    execution_id: uuid.UUID,
+    exc: Exception,
+    started: float,
+    **extra: Any,
+) -> None:
+    """Record a workflow failure; only the safe error description is stored or logged."""
+    await session.rollback()
+    execution = await repository.get(execution_id)
+    await repository.fail(execution, error=safe_error(exc))
+    logger.error(
+        "execution failed",
+        extra={
+            "status": ExecutionStatus.FAILED,
+            **extra,
+            **error_log_extra(exc),
+            "duration_ms": elapsed_ms(started),
+        },
+    )
+
+
 async def run_execution(
     execution_id: uuid.UUID,
     *,
@@ -134,14 +191,7 @@ async def run_execution(
             return
         document = await repository.get_document(execution.document_id)
         await repository.mark_running(execution)
-        context_token = log_context_var.set(
-            {
-                "execution_id": str(execution_id),
-                "document_id": str(execution.document_id),
-                "llm_provider": settings.llm_provider,
-                "llm_model": settings.llm_model,
-            }
-        )
+        context_token = _bind_log_context(execution, settings)
         retry_count = 0
         try:
             llm = provider or build_llm_provider(settings)
@@ -154,11 +204,6 @@ async def run_execution(
                 {"configurable": {"thread_id": execution.thread_id}},
             )
             retry_count = final["retry_count"]
-            usage = {
-                **final["usage"],
-                "provider": settings.llm_provider,
-                "model": settings.llm_model,
-            }
             if final.get("__interrupt__"):
                 await repository.await_review(
                     execution,
@@ -166,7 +211,7 @@ async def run_execution(
                     document_type=final["document_type"],
                     extracted_data=final["extracted_data"],
                     validation_errors=final["validation_errors"],
-                    model_usage=usage,
+                    model_usage=_usage(final, settings),
                 )
                 logger.info(
                     "execution awaiting review",
@@ -174,43 +219,22 @@ async def run_execution(
                         "status": ExecutionStatus.AWAITING_REVIEW,
                         "retry_count": retry_count,
                         "issue_count": len(final["validation_errors"]),
-                        "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+                        "duration_ms": elapsed_ms(started),
                     },
                 )
                 return
-            await repository.complete(
-                execution,
-                document,
-                document_type=final["document_type"],
-                extracted_data=final["extracted_data"],
-                validation_errors=final["validation_errors"],
-                final_report={**final["final_report"], "evidence": final["evidence"]},
-                model_usage=usage,
-            )
+            await _complete(repository, execution, document, final, settings)
             logger.info(
                 "execution finished",
                 extra={
                     "status": ExecutionStatus.COMPLETED,
                     "retry_count": retry_count,
-                    "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+                    "duration_ms": elapsed_ms(started),
                     **final["usage"],
                 },
             )
         except Exception as exc:
-            await session.rollback()
-            execution = await repository.get(execution_id)
-            await repository.fail(
-                execution, error=safe_error(exc)
-            )
-            logger.error(
-                "execution failed",
-                extra={
-                    "status": ExecutionStatus.FAILED,
-                    "retry_count": retry_count,
-                    **error_log_extra(exc),
-                    "duration_ms": round((time.perf_counter() - started) * 1000, 1),
-                },
-            )
+            await _fail(session, repository, execution_id, exc, started, retry_count=retry_count)
         finally:
             log_context_var.reset(context_token)
 
@@ -235,14 +259,7 @@ async def resume_execution(
         if execution is None or execution.status != ExecutionStatus.RUNNING:
             return
         document = await repository.get_document(execution.document_id)
-        context_token = log_context_var.set(
-            {
-                "execution_id": str(execution_id),
-                "document_id": str(execution.document_id),
-                "llm_provider": settings.llm_provider,
-                "llm_model": settings.llm_model,
-            }
-        )
+        context_token = _bind_log_context(execution, settings)
         try:
             llm = provider or build_llm_provider(settings)
             graph = build_graph(llm, checkpointer)
@@ -255,48 +272,23 @@ async def resume_execution(
                     "execution rejected",
                     extra={
                         "status": ExecutionStatus.REJECTED,
-                        "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+                        "duration_ms": elapsed_ms(started),
                     },
                 )
                 return
-            usage = {
-                **final["usage"],
-                "provider": settings.llm_provider,
-                "model": settings.llm_model,
-            }
-            await repository.complete(
-                execution,
-                document,
-                document_type=final["document_type"],
-                extracted_data=final["extracted_data"],
-                validation_errors=final["validation_errors"],
-                final_report={**final["final_report"], "evidence": final["evidence"]},
-                model_usage=usage,
-            )
+            await _complete(repository, execution, document, final, settings)
             logger.info(
                 "execution finished",
                 extra={
                     "status": ExecutionStatus.COMPLETED,
                     "retry_count": final["retry_count"],
                     "human_corrected_count": len(final["human_corrected_fields"]),
-                    "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+                    "duration_ms": elapsed_ms(started),
                     **final["usage"],
                 },
             )
         except Exception as exc:
-            await session.rollback()
-            execution = await repository.get(execution_id)
-            await repository.fail(
-                execution, error=safe_error(exc)
-            )
-            logger.error(
-                "execution failed",
-                extra={
-                    "status": ExecutionStatus.FAILED,
-                    **error_log_extra(exc),
-                    "duration_ms": round((time.perf_counter() - started) * 1000, 1),
-                },
-            )
+            await _fail(session, repository, execution_id, exc, started)
         finally:
             log_context_var.reset(context_token)
 

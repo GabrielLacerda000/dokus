@@ -1,12 +1,12 @@
 import asyncio
 import logging
-import time
 from typing import Any
 
 from pydantic import BaseModel
 
 from app.ai.providers.llm import LLMProvider, LLMResult
 from app.ai.state import DocumentState
+from app.core.timing import elapsed_ms
 from app.domain.executions.schemas import ExecutionStatus
 
 logger = logging.getLogger("app.workflow")
@@ -36,7 +36,7 @@ def log_node(node: str, state: DocumentState, started: float, **extra: Any) -> N
             "status": ExecutionStatus.RUNNING,
             "document_id": state["document_id"],
             "retry_count": state["retry_count"],
-            "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+            "duration_ms": elapsed_ms(started),
             **extra,
         },
     )
