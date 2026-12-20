@@ -1,0 +1,228 @@
+"""Deterministic validators for extracted Document data."""
+
+import re
+from collections.abc import Sequence
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from app.domain.documents.enums import DocumentCategory
+from app.domain.documents.schemas import Evidence, Issue
+
+
+def _digits(value: str) -> str:
+    return re.sub(r"\D", "", value)
+
+
+def _check_digit(digits: list[int], weights: list[int]) -> int:
+    remainder = sum(d * w for d, w in zip(digits, weights, strict=True)) % 11
+    return 0 if remainder < 2 else 11 - remainder
+
+
+def is_valid_cpf(value: str) -> bool:
+    """Validate a Brazilian CPF using its two check digits."""
+    if re.search(r"[^\d.\-\s]", value):
+        return False
+    digits = _digits(value)
+    if len(digits) != 11 or len(set(digits)) == 1:
+        return False
+    nums = [int(c) for c in digits]
+    first = _check_digit(nums[:9], list(range(10, 1, -1)))
+    second = _check_digit(nums[:10], list(range(11, 1, -1)))
+    return nums[9] == first and nums[10] == second
+
+
+def is_valid_cnpj(value: str) -> bool:
+    """Validate a Brazilian CNPJ using its two check digits."""
+    if re.search(r"[^\d.\-/\s]", value):
+        return False
+    digits = _digits(value)
+    if len(digits) != 14 or len(set(digits)) == 1:
+        return False
+    nums = [int(c) for c in digits]
+    first = _check_digit(nums[:12], [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2])
+    second = _check_digit(nums[:13], [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2])
+    return nums[12] == first and nums[13] == second
+
+
+# --- Extraction validation -------------------------------------------------
+
+_REQUIRED: dict[DocumentCategory, tuple[str, ...]] = {
+    DocumentCategory.CONTRACT: ("parties", "subject"),
+    DocumentCategory.INVOICE: (
+        "issuer",
+        "recipient",
+        "issuer_tax_id",
+        "total_amount",
+        "issue_date",
+    ),
+    DocumentCategory.COMMERCIAL_PROPOSAL: ("company", "services", "expiration_date"),
+}
+
+_DATE_FIELDS: dict[DocumentCategory, tuple[str, ...]] = {
+    DocumentCategory.CONTRACT: ("start_date", "end_date"),
+    DocumentCategory.INVOICE: ("issue_date",),
+    DocumentCategory.COMMERCIAL_PROPOSAL: ("document_date", "expiration_date"),
+}
+
+_AMOUNT_FIELDS: dict[DocumentCategory, tuple[str, ...]] = {
+    DocumentCategory.CONTRACT: ("total_amount",),
+    DocumentCategory.INVOICE: ("total_amount",),
+    DocumentCategory.COMMERCIAL_PROPOSAL: ("total_price",),
+}
+
+_ITEM_LIST_FIELD: dict[DocumentCategory, str] = {
+    DocumentCategory.INVOICE: "items",
+    DocumentCategory.COMMERCIAL_PROPOSAL: "services",
+}
+
+
+def _is_blank(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    if isinstance(value, list | tuple | dict):
+        return len(value) == 0
+    return False
+
+
+def _parse_date(value: Any) -> date | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return date.fromisoformat(value.strip())
+    except ValueError:
+        return None
+
+
+def _parse_amount(value: Any) -> Decimal | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        amount = Decimal(str(value).strip())
+    except InvalidOperation:
+        return None
+    return amount if amount.is_finite() else None
+
+
+def _normalise(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def _check_amount(field: str, value: Any) -> Issue | None:
+    amount = _parse_amount(value)
+    if amount is None:
+        return Issue(field=field, reason="amount is not a valid number", extracted_value=value)
+    if amount < 0:
+        return Issue(field=field, reason="amount must not be negative", extracted_value=value)
+    return None
+
+
+def _check_tax_id(value: Any) -> Issue | None:
+    text = str(value)
+    if is_valid_cpf(text) or is_valid_cnpj(text):
+        return None
+    return Issue(
+        field="issuer_tax_id",
+        reason="not a valid CNPJ or CPF (check digits do not match)",
+        extracted_value=value,
+    )
+
+
+def _check_cross_fields(category: DocumentCategory, data: dict[str, Any]) -> list[Issue]:
+    issues: list[Issue] = []
+    if category is DocumentCategory.CONTRACT:
+        start, end = _parse_date(data.get("start_date")), _parse_date(data.get("end_date"))
+        if start and end and end <= start:
+            issues.append(
+                Issue(
+                    field="end_date",
+                    reason="end date must be after start date",
+                    extracted_value=data["end_date"],
+                )
+            )
+    elif category is DocumentCategory.COMMERCIAL_PROPOSAL:
+        doc, exp = _parse_date(data.get("document_date")), _parse_date(data.get("expiration_date"))
+        if doc and exp and exp <= doc:
+            issues.append(
+                Issue(
+                    field="expiration_date",
+                    reason="expiration date must be after the document date",
+                    extracted_value=data["expiration_date"],
+                )
+            )
+    elif category is DocumentCategory.INVOICE:
+        total = _parse_amount(data.get("total_amount"))
+        amounts = [_parse_amount(i.get("amount")) for i in data.get("items") or []]
+        if total is not None and amounts and all(a is not None for a in amounts):
+            if round(total, 2) != round(sum(amounts, Decimal(0)), 2):
+                issues.append(
+                    Issue(
+                        field="total_amount",
+                        reason="total does not equal the sum of the items",
+                        extracted_value=data["total_amount"],
+                    )
+                )
+    return issues
+
+
+def _check_evidence(
+    data: dict[str, Any], evidence: Sequence[Evidence], pages: Sequence[str]
+) -> list[Issue]:
+    issues: list[Issue] = []
+    for item in evidence:
+        value = data.get(item.field, item.quote)
+        if not 1 <= item.page <= len(pages):
+            reason = f"evidence cites page {item.page}, which does not exist"
+        elif _normalise(item.quote) not in _normalise(pages[item.page - 1]):
+            reason = f"evidence quote not found on page {item.page}"
+        else:
+            continue
+        issues.append(Issue(field=item.field, reason=reason, extracted_value=value))
+    return issues
+
+
+def validate_extraction(
+    category: DocumentCategory,
+    data: dict[str, Any],
+    evidence: Sequence[Evidence],
+    pages: Sequence[str],
+) -> list[Issue]:
+    """Run every deterministic rule and return the Issues found (empty when valid)."""
+    if category is DocumentCategory.UNKNOWN:
+        return []
+
+    issues: list[Issue] = []
+    for field in _REQUIRED[category]:
+        if _is_blank(data.get(field)):
+            issues.append(Issue(field=field, reason="required field is missing"))
+
+    for field in _DATE_FIELDS[category]:
+        value = data.get(field)
+        if not _is_blank(value) and _parse_date(value) is None:
+            issues.append(
+                Issue(
+                    field=field,
+                    reason="not a valid date (expected YYYY-MM-DD)",
+                    extracted_value=value,
+                )
+            )
+
+    for field in _AMOUNT_FIELDS[category]:
+        if data.get(field) is not None and (issue := _check_amount(field, data[field])):
+            issues.append(issue)
+
+    for item in data.get(_ITEM_LIST_FIELD.get(category, ""), None) or []:
+        if item.get("amount") is not None and (
+            issue := _check_amount("items.amount", item["amount"])
+        ):
+            issues.append(issue)
+
+    if category is DocumentCategory.INVOICE and not _is_blank(data.get("issuer_tax_id")):
+        if issue := _check_tax_id(data["issuer_tax_id"]):
+            issues.append(issue)
+
+    issues += _check_cross_fields(category, data)
+    issues += _check_evidence(data, evidence, pages)
+    return issues
