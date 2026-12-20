@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.ai.providers.llm import LLMProvider, LLMResult
 from app.ai.state import DocumentState
+from app.domain.executions.schemas import ExecutionStatus
 
 logger = logging.getLogger("app.workflow")
 
@@ -32,6 +33,7 @@ def log_node(node: str, state: DocumentState, started: float, **extra: Any) -> N
         "workflow node finished",
         extra={
             "node": node,
+            "status": ExecutionStatus.RUNNING,
             "document_id": state["document_id"],
             "retry_count": state["retry_count"],
             "duration_ms": round((time.perf_counter() - started) * 1000, 1),

@@ -30,6 +30,7 @@ async def upload_document(
         session_factory=state.session_factory,
         settings=state.settings,
         provider=state.llm_provider,
+        checkpointer=state.checkpointer,
     )
     return DocumentRead.from_row(row)
 

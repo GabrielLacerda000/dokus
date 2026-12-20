@@ -27,10 +27,11 @@ class DocumentService:
             file_path=str(path),
             mime_type=parsed.mime_type,
         )
+        execution_id = uuid.uuid4()
         execution = Execution(
-            id=uuid.uuid4(),
+            id=execution_id,
             document_id=document_id,
-            thread_id=uuid.uuid4().hex,
+            thread_id=str(execution_id),  # the checkpointer thread is the Execution id
             status=ExecutionStatus.PENDING,
         )
         try:

@@ -10,6 +10,7 @@ from app.ai.graph import build_graph, initial_state
 from app.ai.providers.factory import build_llm_provider
 from app.ai.providers.llm import LLMProvider
 from app.core.config import Settings
+from app.core.logging import log_context_var
 from app.domain.executions.schemas import ExecutionStatus
 from app.models import Execution
 from app.repositories.executions import ExecutionRepository
@@ -38,6 +39,7 @@ async def run_execution(
     session_factory: async_sessionmaker,
     settings: Settings,
     provider: LLMProvider | None,
+    checkpointer: Any | None = None,
 ) -> None:
     """Background task: process one pending Execution with its own database session.
 
@@ -51,19 +53,50 @@ async def run_execution(
             return
         document = await repository.get_document(execution.document_id)
         await repository.mark_running(execution)
-        log_extra: dict[str, Any] = {
-            "execution_id": str(execution_id),
-            "document_id": str(execution.document_id),
-            "llm_provider": settings.llm_provider,
-            "llm_model": settings.llm_model,
-        }
+        context_token = log_context_var.set(
+            {
+                "execution_id": str(execution_id),
+                "document_id": str(execution.document_id),
+                "llm_provider": settings.llm_provider,
+                "llm_model": settings.llm_model,
+            }
+        )
+        retry_count = 0
         try:
             llm = provider or build_llm_provider(settings)
             pages = parse_document(
                 Path(document.file_path).read_bytes(), max_bytes=settings.max_upload_bytes
             ).pages
-            graph = build_graph(llm)
-            final = await graph.ainvoke(initial_state(str(document.id), pages))
+            graph = build_graph(llm, checkpointer)
+            final = await graph.ainvoke(
+                initial_state(str(document.id), pages),
+                {"configurable": {"thread_id": execution.thread_id}},
+            )
+            retry_count = final["retry_count"]
+            usage = {
+                **final["usage"],
+                "provider": settings.llm_provider,
+                "model": settings.llm_model,
+            }
+            if final.get("__interrupt__"):
+                await repository.await_review(
+                    execution,
+                    document,
+                    document_type=final["document_type"],
+                    extracted_data=final["extracted_data"],
+                    validation_errors=final["validation_errors"],
+                    model_usage=usage,
+                )
+                logger.info(
+                    "execution awaiting review",
+                    extra={
+                        "status": ExecutionStatus.AWAITING_REVIEW,
+                        "retry_count": retry_count,
+                        "issue_count": len(final["validation_errors"]),
+                        "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+                    },
+                )
+                return
             await repository.complete(
                 execution,
                 document,
@@ -71,17 +104,13 @@ async def run_execution(
                 extracted_data=final["extracted_data"],
                 validation_errors=final["validation_errors"],
                 final_report={**final["final_report"], "evidence": final["evidence"]},
-                model_usage={
-                    **final["usage"],
-                    "provider": settings.llm_provider,
-                    "model": settings.llm_model,
-                },
+                model_usage=usage,
             )
             logger.info(
                 "execution finished",
                 extra={
-                    **log_extra,
                     "status": ExecutionStatus.COMPLETED,
+                    "retry_count": retry_count,
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                     **final["usage"],
                 },
@@ -96,8 +125,42 @@ async def run_execution(
                 "execution failed",
                 exc_info=True,
                 extra={
-                    **log_extra,
                     "status": ExecutionStatus.FAILED,
+                    "retry_count": retry_count,
+                    "error_type": type(exc).__name__,
+                    "error_message": str(exc),
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                 },
             )
+        finally:
+            log_context_var.reset(context_token)
+
+
+async def fail_interrupted_executions(session_factory: async_sessionmaker) -> int:
+    """Startup sweep: Executions left pending or running by a dead process are marked failed.
+
+    They are not rescheduled (BackgroundTasks is not a durable queue). Executions awaiting
+    review are intentionally left alone: they are paused on purpose, not interrupted.
+    """
+    async with session_factory() as session:
+        repository = ExecutionRepository(session)
+        interrupted = await repository.list_by_status(
+            ExecutionStatus.PENDING, ExecutionStatus.RUNNING
+        )
+        for execution in interrupted:
+            await repository.fail(
+                execution,
+                error={
+                    "type": "interrupted",
+                    "message": "the process stopped before the execution finished",
+                },
+            )
+            logger.warning(
+                "execution interrupted",
+                extra={
+                    "execution_id": str(execution.id),
+                    "document_id": str(execution.document_id),
+                    "status": ExecutionStatus.FAILED,
+                },
+            )
+        return len(interrupted)

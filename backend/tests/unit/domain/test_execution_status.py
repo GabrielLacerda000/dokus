@@ -13,6 +13,7 @@ S = ExecutionStatus
 
 LEGAL = [
     (S.PENDING, S.RUNNING),
+    (S.PENDING, S.FAILED),
     (S.RUNNING, S.AWAITING_REVIEW),
     (S.RUNNING, S.COMPLETED),
     (S.RUNNING, S.REJECTED),

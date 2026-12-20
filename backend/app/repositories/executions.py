@@ -2,6 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.executions.schemas import ExecutionStatus, transition_status
@@ -45,6 +46,32 @@ class ExecutionRepository:
         execution.completed_at = datetime.now(UTC)
         document.document_type = document_type
         await self._session.commit()
+
+    async def await_review(
+        self,
+        execution: Execution,
+        document: Document,
+        *,
+        document_type: str | None,
+        extracted_data: dict[str, Any] | None,
+        validation_errors: list[dict[str, Any]],
+        model_usage: dict[str, Any],
+    ) -> None:
+        """Park the Execution for a reviewer; the paused graph state lives in the checkpointer."""
+        execution.status = transition_status(
+            ExecutionStatus(execution.status), ExecutionStatus.AWAITING_REVIEW
+        )
+        execution.extracted_data = extracted_data
+        execution.validation_errors = validation_errors
+        execution.model_usage = model_usage
+        document.document_type = document_type
+        await self._session.commit()
+
+    async def list_by_status(self, *statuses: ExecutionStatus) -> list[Execution]:
+        result = await self._session.scalars(
+            select(Execution).where(Execution.status.in_([str(s) for s in statuses]))
+        )
+        return list(result)
 
     async def fail(self, execution: Execution, *, error: dict[str, str]) -> None:
         execution.status = transition_status(

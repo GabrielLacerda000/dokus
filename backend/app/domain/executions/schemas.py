@@ -24,7 +24,8 @@ class IllegalStatusTransitionError(Exception):
 
 
 _ALLOWED: dict[ExecutionStatus, frozenset[ExecutionStatus]] = {
-    ExecutionStatus.PENDING: frozenset({ExecutionStatus.RUNNING}),
+    # pending -> failed: the startup sweep of Executions interrupted before they started.
+    ExecutionStatus.PENDING: frozenset({ExecutionStatus.RUNNING, ExecutionStatus.FAILED}),
     ExecutionStatus.RUNNING: frozenset(
         {
             ExecutionStatus.AWAITING_REVIEW,

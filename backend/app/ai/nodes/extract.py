@@ -39,3 +39,14 @@ def make_extract_information(provider: LLMProvider):
         return update
 
     return extract_information
+
+
+def make_retry_extraction(provider: LLMProvider):
+    """The single allowed second extraction attempt; routing caps retries at MAX_RETRIES."""
+    extract_information = make_extract_information(provider)
+
+    async def retry_extraction(state: DocumentState) -> dict:
+        update = await extract_information(state)
+        return {**update, "retry_count": state["retry_count"] + 1}
+
+    return retry_extraction
