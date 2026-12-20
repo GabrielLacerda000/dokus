@@ -23,12 +23,16 @@ class ParsedDocument:
     pages: list[str]
 
 
+def file_too_large(max_bytes: int) -> InvalidDocumentError:
+    return InvalidDocumentError(
+        f"File exceeds the maximum size of {max_bytes // (1024 * 1024)} MB", 413
+    )
+
+
 def parse_document(data: bytes, *, max_bytes: int) -> ParsedDocument:
     """Validate an upload by its content and extract its text per page (TXT is one page)."""
     if len(data) > max_bytes:
-        raise InvalidDocumentError(
-            f"File exceeds the maximum size of {max_bytes // (1024 * 1024)} MB", 413
-        )
+        raise file_too_large(max_bytes)
     if data.lstrip()[:5] == PDF_MAGIC:
         return _parse_pdf(data)
     return _parse_txt(data)

@@ -27,6 +27,10 @@ class DocumentService:
         self._storage = storage
         self._max_bytes = settings.max_upload_bytes
 
+    @property
+    def max_upload_bytes(self) -> int:
+        return self._max_bytes
+
     async def upload(self, filename: str, data: bytes) -> DocumentWithStatus:
         parsed = parse_document(data, max_bytes=self._max_bytes)
         document_id = uuid.uuid4()
