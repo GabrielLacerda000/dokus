@@ -2,10 +2,12 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from langgraph.checkpoint.memory import MemorySaver
+
 from app.ai.graph import build_graph
 from app.ai.providers.fake import FakeLLMProvider
 from app.ai.providers.llm import TokenUsage
-from app.ai.schemas import Classification, InvoiceExtraction, Summary
+from app.ai.schemas import Classification, InvoiceExtraction
 from app.domain.documents.schemas import InvoiceData, LineItem
 from app.domain.documents.validators import is_valid_cnpj
 from app.evals.dataset import load_samples
@@ -45,13 +47,12 @@ async def test_runner_measures_a_sample_through_the_real_graph_with_a_fake_provi
                     issuer="Nuvem Azul Informática Ltda.",
                     items=[LineItem(amount="1200.00")],
                 )
-            ),
-            Summary(text="Resumo"),
+            ),  # repeated for the retry; still invalid, so the run pauses for human review
         ],
         usage=TokenUsage(input_tokens=10, output_tokens=2),
     )
 
-    result = await run_sample(build_graph(fake), sample)
+    result = await run_sample(build_graph(fake, MemorySaver()), sample)
 
     assert result.error is None
     assert result.category == "invoice"

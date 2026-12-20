@@ -3,6 +3,8 @@
 import time
 from typing import Any
 
+from langgraph.checkpoint.memory import MemorySaver
+
 from app.ai.graph import build_graph, initial_state
 from app.ai.providers.llm import LLMProvider
 from app.evals.dataset import Sample
@@ -17,7 +19,11 @@ async def run_sample(graph: Any, sample: Sample) -> SampleResult:
     pages: list[str] = []
     try:
         pages = parse_document(sample.path.read_bytes(), max_bytes=MAX_SAMPLE_BYTES).pages
-        state = await graph.ainvoke(initial_state(sample.name, pages))
+        config = {"configurable": {"thread_id": sample.name}}
+        await graph.ainvoke(initial_state(sample.name, pages), config)
+        # A run paused for human review has no return value worth reading; the checkpoint
+        # holds the state either way.
+        state = (await graph.aget_state(config)).values
     except Exception as exc:  # one failing document must not abort the whole eval
         return SampleResult(
             name=sample.name,
@@ -48,7 +54,9 @@ async def run_sample(graph: Any, sample: Sample) -> SampleResult:
 
 
 async def run_samples(provider: LLMProvider, samples: list[Sample]) -> list[SampleResult]:
-    graph = build_graph(provider)
+    # In-memory checkpointer: no database needed, and documents that would go to human
+    # review simply stay paused with their Issues recorded in the state.
+    graph = build_graph(provider, MemorySaver())
     results = []
     for sample in samples:
         result = await run_sample(graph, sample)
