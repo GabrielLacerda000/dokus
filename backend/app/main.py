@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -11,7 +12,9 @@ from app.core.config import Settings
 from app.core.logging import configure_logging
 from app.db.checkpointer import open_checkpointer
 from app.db.session import create_engine, create_session_factory
-from app.services.executions import fail_interrupted_executions
+from app.services.executions import error_log_extra, fail_interrupted_executions
+
+logger = logging.getLogger("app.workflow")
 
 if sys.platform == "win32":
     # psycopg's async mode cannot run on Windows' default ProactorEventLoop.
@@ -29,7 +32,13 @@ def create_app() -> FastAPI:
         app.state.llm_provider = None  # built from settings on first run unless injected
         app.state.engine = engine
         app.state.session_factory = create_session_factory(engine)
-        await fail_interrupted_executions(app.state.session_factory)
+        try:
+            await fail_interrupted_executions(app.state.session_factory)
+        except Exception as exc:  # the sweep is housekeeping: it must never block startup
+            logger.error(
+                "startup sweep failed",
+                extra=error_log_extra(exc),
+            )
         try:
             async with open_checkpointer(settings) as checkpointer:
                 app.state.checkpointer = checkpointer

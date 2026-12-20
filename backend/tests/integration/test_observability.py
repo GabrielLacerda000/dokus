@@ -167,3 +167,32 @@ async def test_logs_never_contain_document_content_extracted_values_or_secrets(
     out = capsys.readouterr().out
     for secret in ("Acme", "Beta SA", "software sob medida", "Zeta", settings.database_url):
         assert secret not in out
+
+
+async def test_a_failing_startup_sweep_is_logged_and_does_not_block_startup(
+    db_schema, storage_dir, monkeypatch, capsys
+):
+    import app.main as main
+
+    secret = "secret detail postgres://user:pw@host/db"
+
+    async def broken_sweep(_session_factory):
+        raise RuntimeError(secret)
+
+    monkeypatch.setattr(main, "fail_interrupted_executions", broken_sweep)
+    app = main.create_app()
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+            assert (await http.get("/api/health")).status_code == 200
+
+    out = capsys.readouterr().out
+    assert "secret detail" not in out
+    failed = next(
+        json.loads(line)
+        for line in out.splitlines()
+        if line.startswith("{") and "startup sweep failed" in line
+    )
+    assert failed["level"] == "ERROR"
+    assert failed["error_type"] == "RuntimeError"
