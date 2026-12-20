@@ -1,3 +1,5 @@
+import asyncio
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -7,7 +9,12 @@ from app.api.middleware import RequestContextMiddleware
 from app.api.routes import documents, executions, health
 from app.core.config import Settings
 from app.core.logging import configure_logging
+from app.db.checkpointer import open_checkpointer
 from app.db.session import create_engine, create_session_factory
+
+if sys.platform == "win32":
+    # psycopg's async mode cannot run on Windows' default ProactorEventLoop.
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 
 def create_app() -> FastAPI:
@@ -22,7 +29,9 @@ def create_app() -> FastAPI:
         app.state.engine = engine
         app.state.session_factory = create_session_factory(engine)
         try:
-            yield
+            async with open_checkpointer(settings) as checkpointer:
+                app.state.checkpointer = checkpointer
+                yield
         finally:
             await engine.dispose()
 

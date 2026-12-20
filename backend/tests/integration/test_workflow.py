@@ -129,7 +129,7 @@ async def test_a_missing_llm_configuration_also_ends_as_failed(client):
     assert "LLM_API_KEY" in execution["error"]
 
 
-async def test_an_invoice_with_an_invalid_tax_id_reports_its_issues(client, use_llm):
+async def test_an_invoice_with_an_invalid_tax_id_waits_for_review_with_issues(client, use_llm):
     text = "Nota fiscal. Emitente: Loja X, CNPJ 11.111.111/1111-11. Total: 100.00"
     use_llm(
         Classification(category="invoice"),
@@ -143,12 +143,12 @@ async def test_an_invoice_with_an_invalid_tax_id_reports_its_issues(client, use_
             ),
             evidence=[Evidence(field="issuer", quote="Emitente: Loja X", page=1)],
         ),
-        Summary(text="Nota fiscal com problemas."),
     )
 
     document = await upload(client, "nota.txt", text.encode())
 
     execution = (await client.get(f"/api/executions/{document['execution_id']}")).json()
+    assert execution["status"] == "awaiting_review"
     assert {issue["field"] for issue in execution["issues"]} == {"issuer_tax_id"}
 
 
@@ -190,3 +190,87 @@ async def test_workflow_logs_nodes_without_leaking_document_content(client, use_
     assert finished["execution_id"] == document["execution_id"]
     assert finished["status"] == "completed"
     assert "Acme" not in out
+
+
+VALID_CNPJ = "11.222.333/0001-81"
+INVOICE_TEXT = f"Nota fiscal. Emitente: Loja X, CNPJ {VALID_CNPJ}. Total: 100.00"
+
+
+def invoice_extraction(tax_id: str) -> InvoiceExtraction:
+    return InvoiceExtraction(
+        data=InvoiceData(
+            issuer="Loja X",
+            recipient="Cliente Y",
+            issuer_tax_id=tax_id,
+            total_amount="100.00",
+            issue_date="2026-01-10",
+        ),
+        evidence=[Evidence(field="issuer", quote="Emitente: Loja X", page=1)],
+    )
+
+
+async def test_a_retry_that_fixes_the_data_completes_normally(client, use_llm):
+    provider = use_llm(
+        Classification(category="invoice"),
+        invoice_extraction("11.111.111/1111-11"),
+        invoice_extraction(VALID_CNPJ),
+        Summary(text="Nota fiscal valida."),
+    )
+
+    document = await upload(client, "nota.txt", INVOICE_TEXT.encode())
+
+    execution = (await client.get(f"/api/executions/{document['execution_id']}")).json()
+    assert execution["status"] == "completed"
+    assert execution["issues"] == []
+    assert [call[1].__name__ for call in provider.calls] == [
+        "Classification",
+        "InvoiceExtraction",
+        "InvoiceExtraction",
+        "Summary",
+    ]
+
+
+async def test_a_retry_that_does_not_fix_the_data_waits_for_review_with_issues(client, use_llm):
+    provider = use_llm(
+        Classification(category="invoice"),
+        invoice_extraction("11.111.111/1111-11"),  # the last response repeats on the retry
+    )
+
+    document = await upload(client, "nota.txt", INVOICE_TEXT.encode())
+
+    execution = (await client.get(f"/api/executions/{document['execution_id']}")).json()
+    assert execution["status"] == "awaiting_review"
+    assert execution["completed_at"] is None
+    assert len(execution["issues"]) == 1
+    issue = execution["issues"][0]
+    assert issue["field"] == "issuer_tax_id"
+    assert issue["reason"]
+    assert issue["extracted_value"] == "11.111.111/1111-11"
+    # classify + exactly one retry: no further extraction and no summary while paused
+    assert [call[1].__name__ for call in provider.calls] == [
+        "Classification",
+        "InvoiceExtraction",
+        "InvoiceExtraction",
+    ]
+    detail = (await client.get(f"/api/documents/{document['id']}")).json()
+    assert detail["status"] == "awaiting_review"
+    result = await client.get(f"/api/executions/{document['execution_id']}/result")
+    assert result.status_code == 409
+
+
+async def test_the_paused_state_survives_in_the_checkpointer_tables(client, use_llm):
+    use_llm(Classification(category="invoice"), invoice_extraction("11.111.111/1111-11"))
+
+    document = await upload(client, "nota.txt", INVOICE_TEXT.encode())
+
+    async with client._transport.app.state.engine.connect() as conn:
+        rows = await conn.execute(
+            text("SELECT count(*) FROM checkpoints WHERE thread_id = :id"),
+            {"id": document["execution_id"]},
+        )
+        thread_ids = await conn.execute(
+            text("SELECT thread_id FROM executions WHERE id = :id"),
+            {"id": document["execution_id"]},
+        )
+    assert rows.scalar_one() > 0
+    assert thread_ids.scalar_one() == document["execution_id"]

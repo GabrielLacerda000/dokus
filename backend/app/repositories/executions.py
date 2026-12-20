@@ -46,6 +46,26 @@ class ExecutionRepository:
         document.document_type = document_type
         await self._session.commit()
 
+    async def await_review(
+        self,
+        execution: Execution,
+        document: Document,
+        *,
+        document_type: str | None,
+        extracted_data: dict[str, Any] | None,
+        validation_errors: list[dict[str, Any]],
+        model_usage: dict[str, Any],
+    ) -> None:
+        """Park the Execution for a reviewer; the paused graph state lives in the checkpointer."""
+        execution.status = transition_status(
+            ExecutionStatus(execution.status), ExecutionStatus.AWAITING_REVIEW
+        )
+        execution.extracted_data = extracted_data
+        execution.validation_errors = validation_errors
+        execution.model_usage = model_usage
+        document.document_type = document_type
+        await self._session.commit()
+
     async def fail(self, execution: Execution, *, error: dict[str, str]) -> None:
         execution.status = transition_status(
             ExecutionStatus(execution.status), ExecutionStatus.FAILED

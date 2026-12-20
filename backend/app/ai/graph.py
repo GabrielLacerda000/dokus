@@ -3,12 +3,13 @@ from typing import Any
 from langgraph.graph import END, START, StateGraph
 
 from app.ai.nodes.classify import make_classify_document
-from app.ai.nodes.extract import make_extract_information
+from app.ai.nodes.extract import make_extract_information, make_retry_extraction
 from app.ai.nodes.finalize import make_finalize
+from app.ai.nodes.human_review import human_review
 from app.ai.nodes.validate import validate_extraction_node
 from app.ai.providers.llm import LLMProvider
 from app.ai.state import DocumentState
-from app.domain.documents.enums import DocumentCategory, ValidationRoute
+from app.domain.documents.enums import DocumentCategory
 from app.domain.documents.schemas import Issue
 from app.domain.executions.schemas import route_after_validation
 
@@ -24,9 +25,7 @@ def route_after_validation_node(state: DocumentState) -> str:
         retry_count=state["retry_count"],
         issues=[Issue(**item) for item in state["validation_errors"]],
     )
-    # Retry and human review arrive with the review ticket (#7); until then an invalid
-    # extraction finishes through finalize with its Issues recorded.
-    return {ValidationRoute.FINALIZE: "finalize"}.get(route, "finalize")
+    return route.value  # ValidationRoute values are the node names
 
 
 def initial_state(document_id: str, pages: list[str]) -> DocumentState:
@@ -47,11 +46,17 @@ def initial_state(document_id: str, pages: list[str]) -> DocumentState:
 
 
 def build_graph(provider: LLMProvider, checkpointer: Any | None = None):
-    """classify -> (unknown: finalize | extract -> validate -> finalize)."""
+    """classify -> extract -> validate -> (finalize | retry once | human_review).
+
+    Unknown documents skip extraction. ``human_review`` pauses via ``interrupt()`` and needs a
+    checkpointer to be resumable.
+    """
     graph = StateGraph(DocumentState)
     graph.add_node("classify_document", make_classify_document(provider))
     graph.add_node("extract_information", make_extract_information(provider))
     graph.add_node("validate_extraction", validate_extraction_node)
+    graph.add_node("retry_extraction", make_retry_extraction(provider))
+    graph.add_node("human_review", human_review)
     graph.add_node("finalize", make_finalize(provider))
 
     graph.add_edge(START, "classify_document")
@@ -61,6 +66,13 @@ def build_graph(provider: LLMProvider, checkpointer: Any | None = None):
         ["extract_information", "finalize"],
     )
     graph.add_edge("extract_information", "validate_extraction")
-    graph.add_conditional_edges("validate_extraction", route_after_validation_node, ["finalize"])
+    graph.add_edge("retry_extraction", "validate_extraction")
+    graph.add_conditional_edges(
+        "validate_extraction",
+        route_after_validation_node,
+        ["finalize", "retry_extraction", "human_review"],
+    )
+    # Applying the reviewer's decision (approve/reject) is wired by the review ticket (#8).
+    graph.add_edge("human_review", END)
     graph.add_edge("finalize", END)
     return graph.compile(checkpointer=checkpointer)

@@ -38,6 +38,7 @@ async def run_execution(
     session_factory: async_sessionmaker,
     settings: Settings,
     provider: LLMProvider | None,
+    checkpointer: Any | None = None,
 ) -> None:
     """Background task: process one pending Execution with its own database session.
 
@@ -62,8 +63,35 @@ async def run_execution(
             pages = parse_document(
                 Path(document.file_path).read_bytes(), max_bytes=settings.max_upload_bytes
             ).pages
-            graph = build_graph(llm)
-            final = await graph.ainvoke(initial_state(str(document.id), pages))
+            graph = build_graph(llm, checkpointer)
+            final = await graph.ainvoke(
+                initial_state(str(document.id), pages),
+                {"configurable": {"thread_id": execution.thread_id}},
+            )
+            usage = {
+                **final["usage"],
+                "provider": settings.llm_provider,
+                "model": settings.llm_model,
+            }
+            if final.get("__interrupt__"):
+                await repository.await_review(
+                    execution,
+                    document,
+                    document_type=final["document_type"],
+                    extracted_data=final["extracted_data"],
+                    validation_errors=final["validation_errors"],
+                    model_usage=usage,
+                )
+                logger.info(
+                    "execution awaiting review",
+                    extra={
+                        **log_extra,
+                        "status": ExecutionStatus.AWAITING_REVIEW,
+                        "issue_count": len(final["validation_errors"]),
+                        "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+                    },
+                )
+                return
             await repository.complete(
                 execution,
                 document,
@@ -71,11 +99,7 @@ async def run_execution(
                 extracted_data=final["extracted_data"],
                 validation_errors=final["validation_errors"],
                 final_report={**final["final_report"], "evidence": final["evidence"]},
-                model_usage={
-                    **final["usage"],
-                    "provider": settings.llm_provider,
-                    "model": settings.llm_model,
-                },
+                model_usage=usage,
             )
             logger.info(
                 "execution finished",
