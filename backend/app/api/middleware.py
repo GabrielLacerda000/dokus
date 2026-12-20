@@ -53,23 +53,15 @@ class RequestContextMiddleware:
         status_code = 500
         started = time.perf_counter()
         response_started = False
+        logged = False
 
-        async def capture_send(message: Message) -> None:
-            nonlocal status_code, response_started
-            if message["type"] == "http.response.start":
-                status_code = message["status"]
-                response_started = True
-            await send_with_request_id(message)
-
-        exc_info = None
-        try:
-            await self.app(scope, receive, capture_send)
-        except Exception as exc:
-            exc_info = (type(exc), exc, exc.__traceback__)
-            if not response_started:
-                await _send_internal_error(send_with_request_id)
-            status_code = 500
-        finally:
+        def log_request(exc_info=None) -> None:
+            # Called once: when the response is fully sent (so background tasks the request
+            # scheduled are not counted), or on failure.
+            nonlocal logged
+            if logged:
+                return
+            logged = True
             duration_ms = round((time.perf_counter() - started) * 1000, 3)
             if exc_info or status_code >= 500:
                 level = logging.ERROR
@@ -92,6 +84,32 @@ class RequestContextMiddleware:
                     "client_ip": client[0] if client else None,
                 },
             )
+
+        async def capture_send(message: Message) -> None:
+            nonlocal status_code, response_started
+            if message["type"] == "http.response.start":
+                status_code = message["status"]
+                response_started = True
+            await send_with_request_id(message)
+            if message["type"] == "http.response.body" and not message.get("more_body", False):
+                log_request()
+
+        exc_info = None
+        try:
+            await self.app(scope, receive, capture_send)
+        except Exception as exc:
+            exc_info = (type(exc), exc, exc.__traceback__)
+            if logged:  # e.g. a background task failed after the response was sent
+                access_logger.error(
+                    "request failed after the response was sent",
+                    exc_info=exc_info,
+                    extra={"method": scope["method"], "path": scope["path"]},
+                )
+            if not response_started:
+                await _send_internal_error(send_with_request_id)
+            status_code = 500
+        finally:
+            log_request(exc_info)  # no-op when the response already completed
             request_id_var.reset(token)
 
 

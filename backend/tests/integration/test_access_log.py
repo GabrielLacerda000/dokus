@@ -103,3 +103,23 @@ async def test_query_string_and_body_are_never_logged(make_client, capsys):
     assert "s3cret-token" not in raw
     assert "hunter2-body" not in raw
     assert "token=" not in raw
+
+
+async def test_duration_excludes_background_tasks_started_by_the_request(make_client, read_logs):
+    import asyncio
+
+    from fastapi import BackgroundTasks
+
+    async def slow_task():
+        await asyncio.sleep(0.4)
+
+    async def start(background: BackgroundTasks):
+        background.add_task(slow_task)
+        return {"ok": True}
+
+    async with make_client(post_start=start) as client:
+        await client.post("/start")
+
+    (line,) = access_lines(read_logs())
+    assert line["status_code"] == 200
+    assert line["duration_ms"] < 300  # the response, not the 400 ms background task
