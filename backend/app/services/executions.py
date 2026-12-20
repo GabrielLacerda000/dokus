@@ -67,8 +67,9 @@ class InvalidCorrectionsError(Exception):
 class ExecutionService:
     """Reads Executions for the API."""
 
-    def __init__(self, repository: ExecutionRepository) -> None:
+    def __init__(self, repository: ExecutionRepository, checkpointer: Any) -> None:
         self._repository = repository
+        self._checkpointer = checkpointer
 
     async def get(self, execution_id: uuid.UUID) -> Execution | None:
         return await self._repository.get(execution_id)
@@ -82,8 +83,6 @@ class ExecutionService:
         execution_id: uuid.UUID,
         decision: str,
         corrections: dict[str, Any] | None,
-        *,
-        checkpointer: Any,
     ) -> dict[str, Any]:
         """Validate a Decision, claim the Execution atomically and return the resume value.
 
@@ -99,7 +98,7 @@ class ExecutionService:
         if decision == "approve":
             resume["corrections"] = corrections or {}
         if corrections:
-            state = await load_state(checkpointer, execution.thread_id)
+            state = await load_state(self._checkpointer, execution.thread_id)
             result = apply_corrections(
                 DocumentCategory(state["document_type"]),
                 state["extracted_data"] or {},

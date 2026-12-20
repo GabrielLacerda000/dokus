@@ -1,9 +1,10 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 
-from app.api.deps import get_execution_service
+from app.api.deps import get_execution_service, get_scheduler
+from app.api.scheduling import WorkflowScheduler
 from app.api.schemas import ExecutionRead, ExecutionResult, ReviewRequest
 from app.domain.executions.schemas import ExecutionStatus
 from app.services.executions import (
@@ -11,12 +12,12 @@ from app.services.executions import (
     ExecutionService,
     InvalidCorrectionsError,
     NotAwaitingReviewError,
-    resume_execution,
 )
 
 router = APIRouter(prefix="/executions", tags=["executions"])
 
 Service = Annotated[ExecutionService, Depends(get_execution_service)]
+Scheduler = Annotated[WorkflowScheduler, Depends(get_scheduler)]
 
 
 @router.get("/{execution_id}")
@@ -42,14 +43,10 @@ async def submit_review(
     execution_id: uuid.UUID,
     body: ReviewRequest,
     service: Service,
-    request: Request,
-    background: BackgroundTasks,
+    scheduler: Scheduler,
 ) -> ExecutionRead:
-    state = request.app.state
     try:
-        decision = await service.submit_review(
-            execution_id, body.decision, body.corrections, checkpointer=state.checkpointer
-        )
+        decision = await service.submit_review(execution_id, body.decision, body.corrections)
     except ExecutionNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Execution not found") from exc
     except NotAwaitingReviewError as exc:
@@ -57,14 +54,6 @@ async def submit_review(
     except InvalidCorrectionsError as exc:
         issues = [issue.model_dump(mode="json") for issue in exc.issues]
         raise HTTPException(status_code=422, detail={"issues": issues}) from exc
-    background.add_task(
-        resume_execution,
-        execution_id,
-        decision,
-        session_factory=state.session_factory,
-        settings=state.settings,
-        provider=state.llm_provider,
-        checkpointer=state.checkpointer,
-    )
+    scheduler.resume(execution_id, decision)
     execution = await service.get(execution_id)
     return ExecutionRead.from_execution(execution, await service.document_type(execution))

@@ -24,7 +24,7 @@ Domain terms (Document, Execution, Extraction, Evidence, Issue, Review, Decision
 
 ## Overview
 
-Reading contracts, invoices and proposals by hand is slow, and trusting an LLM blindly is risky. DocFlow AI uses the LLM only where it is useful (classifying, extracting, summarising) and puts deterministic checks around it: CNPJ/CPF check digits, date order, totals that must add up, and a check that every cited quote really appears on the cited page. When a result still has Issues after one retry, the Execution stops and waits for a person to approve (optionally with Corrections) or reject.
+Reading contracts, invoices and proposals by hand is slow, and trusting an LLM blindly is risky. DocFlow AI uses the LLM only where it is useful (classifying, extracting, summarising) and puts deterministic checks around it: CNPJ/CPF check digits, date order, totals that must add up, and a check that every populated field has a quote that really appears on the cited page. When a result still has Issues after one retry, the Execution stops and waits for a person to approve (optionally with Corrections) or reject.
 
 Sample documents are Brazilian Portuguese; code, field names and documentation are English.
 
@@ -32,7 +32,7 @@ Sample documents are Brazilian Portuguese; code, field names and documentation a
 
 - Upload of PDF (with selectable text) or TXT files, up to 10 MB, validated by content and not by extension or declared MIME type.
 - Classification into `contract`, `invoice`, `commercial_proposal` or `unknown`. `unknown` is a valid answer and skips extraction.
-- Structured extraction per category, with Evidence (a literal quote and a page) for fields.
+- Structured extraction per category, with Evidence (a literal quote and a page) for every populated field.
 - Deterministic validation producing Issues (field, reason, extracted value).
 - One automatic retry of the extraction, then human review through a LangGraph interrupt.
 - A review `decision` of `approve` (with optional `corrections`) or `reject`. Corrections are validated before the workflow resumes and are never overwritten by the model.
@@ -226,6 +226,7 @@ All routes are under `/api`. Errors use FastAPI's `{"detail": ...}` body. Identi
 | `POST` | `/api/documents` | Upload a Document and start an Execution (`202`) |
 | `GET` | `/api/documents` | List Documents |
 | `GET` | `/api/documents/{id}` | Get one Document |
+| `POST` | `/api/documents/{id}/executions` | Reprocess a Document: start a new Execution of the stored file (`202`) |
 | `GET` | `/api/executions/{id}` | Execution status and Issues |
 | `GET` | `/api/executions/{id}/result` | Final result of a completed Execution |
 | `POST` | `/api/executions/{id}/review` | Submit a Decision on an Execution awaiting Review (`202`) |
@@ -264,6 +265,12 @@ Rejected uploads, all with `{"detail": "<message>"}`:
 
 Same shape as the upload response. `status` and `execution_id` always come from the latest Execution, and `document_type` is filled once classification finishes. `GET /api/documents/{id}` returns `404` (`"Document not found"`) for an unknown id.
 
+### `POST /api/documents/{id}/executions`
+
+Starts a new Execution of an existing Document, using the stored file, with no body. Use it after a `failed` Execution or to run the workflow again. Earlier Executions are kept, and the Document then reports the status of this new one.
+
+`202 Accepted` returns the new Execution (`status` is `pending`; poll `GET /api/executions/{id}`). `404` (`"Document not found"`) for an unknown id.
+
 ### `GET /api/executions/{id}`
 
 Poll this endpoint. `status` is one of `pending`, `running`, `awaiting_review`, `completed`, `rejected`, `failed`.
@@ -287,7 +294,7 @@ Poll this endpoint. `status` is one of `pending`, `running`, `awaiting_review`, 
 }
 ```
 
-When an Execution ends as `failed`, `error` carries `"<type>: <message>"` (for example a provider error, or `interrupted: the process stopped before the execution finished` after a restart). `404` (`"Execution not found"`) for an unknown id. `GET /api/executions/{id}` shows Issues but not the full extraction; the extracted fields are returned by `/result` once the Execution completes.
+When an Execution ends as `failed`, `error` carries `"<type>: <message>"`. The message is safe by construction: a provider error keeps its (length-limited) message, and any other exception is reduced to its type with a generic message, so document text and extracted values never reach the API or the logs (for example a provider error, or `interrupted: the process stopped before the execution finished` after a restart). `404` (`"Execution not found"`) for an unknown id. `GET /api/executions/{id}` shows Issues but not the full extraction; the extracted fields are returned by `/result` once the Execution completes.
 
 ### `GET /api/executions/{id}/result`
 
@@ -412,7 +419,7 @@ Short records of the choices that are hard to reverse or surprising:
 ## Limitations
 
 - **Background execution is in-process and not durable.** Processing uses FastAPI `BackgroundTasks`, which is not a job queue. If the process stops, an unfinished run is lost. The LangGraph checkpointer preserves graph state, but it does not reschedule the task: nothing restarts the run by itself.
-- **Interrupted Executions are marked failed, not rescheduled.** On startup, every Execution left `pending` or `running` is marked `failed` with the error type `interrupted`, so stored state stays honest. They are not retried; upload the Document again to run a new Execution. Executions in `awaiting_review` are left alone, because they are paused on purpose and can still be reviewed after a restart. A resume that was claimed but not finished when the process died is also marked `failed`.
+- **Interrupted Executions are marked failed, not rescheduled.** On startup, every Execution left `pending` or `running` is marked `failed` with the error type `interrupted`, so stored state stays honest. They are not retried; call `POST /api/documents/{id}/executions` to run a new Execution of the same Document. Executions in `awaiting_review` are left alone, because they are paused on purpose and can still be reviewed after a restart. A resume that was claimed but not finished when the process died is also marked `failed`.
 - **Scanned PDFs and OCR are out of scope.** Only PDFs with selectable text and TXT files are accepted; a scanned PDF is rejected with `422`. DOCX and images are not supported either.
 - **Gemini free-tier rate limits.** The provider retries transient errors (429, server errors, timeouts) twice with a short backoff. Beyond that the Execution ends as `failed`, and the manual evaluation may stop partway through its samples.
 - Only the `gemini` provider exists; a wrong `LLM_PROVIDER` or missing key shows up when an Execution runs, not at startup.

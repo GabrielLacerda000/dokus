@@ -9,6 +9,16 @@ from app.services.document_parsing import parse_document
 from app.services.storage import FileStorage
 
 
+def _new_execution(document_id: uuid.UUID) -> Execution:
+    execution_id = uuid.uuid4()
+    return Execution(
+        id=execution_id,
+        document_id=document_id,
+        thread_id=str(execution_id),  # the checkpointer thread is the Execution id
+        status=ExecutionStatus.PENDING,
+    )
+
+
 class DocumentService:
     def __init__(
         self, repository: DocumentRepository, storage: FileStorage, settings: Settings
@@ -27,19 +37,21 @@ class DocumentService:
             file_path=str(path),
             mime_type=parsed.mime_type,
         )
-        execution_id = uuid.uuid4()
-        execution = Execution(
-            id=execution_id,
-            document_id=document_id,
-            thread_id=str(execution_id),  # the checkpointer thread is the Execution id
-            status=ExecutionStatus.PENDING,
-        )
+        execution = _new_execution(document_id)
         try:
             await self._repository.add(document, execution)
         except Exception:
             Path(path).unlink(missing_ok=True)
             raise
         return DocumentWithStatus(document, execution.id, execution.status)
+
+    async def reprocess(self, document_id: uuid.UUID) -> Execution | None:
+        """Start a new pending Execution of an existing Document (None if it does not exist)."""
+        if await self._repository.get(document_id) is None:
+            return None
+        execution = _new_execution(document_id)
+        await self._repository.add_execution(execution)
+        return execution
 
     async def list(self) -> list[DocumentWithStatus]:
         return await self._repository.list()

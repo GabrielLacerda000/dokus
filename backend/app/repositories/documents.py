@@ -37,6 +37,10 @@ class DocumentRepository:
         self._session.add(execution)
         await self._session.commit()
 
+    async def add_execution(self, execution: Execution) -> None:
+        self._session.add(execution)
+        await self._session.commit()
+
     async def list(self) -> list[DocumentWithStatus]:
         result = await self._session.execute(
             _with_latest_execution().order_by(Document.created_at.desc(), Document.id)

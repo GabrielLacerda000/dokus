@@ -1,37 +1,30 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
 
-from app.api.deps import get_document_service
-from app.api.schemas import DocumentRead
+from app.api.deps import get_document_service, get_scheduler
+from app.api.scheduling import WorkflowScheduler
+from app.api.schemas import DocumentRead, ExecutionRead
 from app.services.document_parsing import InvalidDocumentError
 from app.services.documents import DocumentService
-from app.services.executions import run_execution
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
 Service = Annotated[DocumentService, Depends(get_document_service)]
+Scheduler = Annotated[WorkflowScheduler, Depends(get_scheduler)]
 
 
 @router.post("", status_code=202)
 async def upload_document(
-    file: UploadFile, service: Service, request: Request, background: BackgroundTasks
+    file: UploadFile, service: Service, scheduler: Scheduler
 ) -> DocumentRead:
     data = await file.read()
     try:
         row = await service.upload(file.filename or "document", data)
     except InvalidDocumentError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    state = request.app.state
-    background.add_task(
-        run_execution,
-        row.latest_execution_id,
-        session_factory=state.session_factory,
-        settings=state.settings,
-        provider=state.llm_provider,
-        checkpointer=state.checkpointer,
-    )
+    scheduler.run(row.latest_execution_id)
     return DocumentRead.from_row(row)
 
 
@@ -46,3 +39,14 @@ async def get_document(document_id: uuid.UUID, service: Service) -> DocumentRead
     if row is None:
         raise HTTPException(status_code=404, detail="Document not found")
     return DocumentRead.from_row(row)
+
+
+@router.post("/{document_id}/executions", status_code=202)
+async def reprocess_document(
+    document_id: uuid.UUID, service: Service, scheduler: Scheduler
+) -> ExecutionRead:
+    execution = await service.reprocess(document_id)
+    if execution is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    scheduler.run(execution.id)
+    return ExecutionRead.from_execution(execution, None)
