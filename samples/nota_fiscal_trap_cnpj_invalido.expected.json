@@ -1,0 +1,21 @@
+{
+  "category": "invoice",
+  "fields": {
+    "issuer": "Oficina Mecânica Rápida Ltda.",
+    "recipient": "Transportes Beira-Rio Ltda.",
+    "issuer_tax_id": "55.667.788/0001-87",
+    "total_amount": "600.00",
+    "issue_date": "2024-08-22",
+    "items": [
+      {
+        "amount": "380.00"
+      },
+      {
+        "amount": "220.00"
+      }
+    ]
+  },
+  "issues": [
+    "issuer_tax_id"
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "category": "commercial_proposal",
+  "fields": {
+    "company": "Brisa Criativa Marketing Ltda.",
+    "services": [
+      {
+        "amount": "4500.00"
+      },
+      {
+        "amount": "2800.00"
+      },
+      {
+        "amount": "1700.00"
+      }
+    ],
+    "total_price": "9000.00",
+    "document_date": "2024-05-02",
+    "expiration_date": "2024-05-30"
+  }
+}

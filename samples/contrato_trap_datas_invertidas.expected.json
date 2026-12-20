@@ -1,0 +1,15 @@
+{
+  "category": "contract",
+  "fields": {
+    "parties": [
+      "Grupo Estrela do Sul Ltda.",
+      "Mariana Teixeira Consultoria ME"
+    ],
+    "total_amount": "15000.00",
+    "start_date": "2024-09-01",
+    "end_date": "2023-09-01"
+  },
+  "issues": [
+    "end_date"
+  ]
+}
