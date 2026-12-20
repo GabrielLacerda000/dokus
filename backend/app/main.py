@@ -8,6 +8,7 @@ from app.api.routes import documents, executions, health
 from app.core.config import Settings
 from app.core.logging import configure_logging
 from app.db.session import create_engine, create_session_factory
+from app.services.executions import fail_interrupted_executions
 
 
 def create_app() -> FastAPI:
@@ -21,6 +22,7 @@ def create_app() -> FastAPI:
         app.state.llm_provider = None  # built from settings on first run unless injected
         app.state.engine = engine
         app.state.session_factory = create_session_factory(engine)
+        await fail_interrupted_executions(app.state.session_factory)
         try:
             yield
         finally:

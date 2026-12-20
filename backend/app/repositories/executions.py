@@ -2,6 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.executions.schemas import ExecutionStatus, transition_status
@@ -45,6 +46,12 @@ class ExecutionRepository:
         execution.completed_at = datetime.now(UTC)
         document.document_type = document_type
         await self._session.commit()
+
+    async def list_by_status(self, *statuses: ExecutionStatus) -> list[Execution]:
+        result = await self._session.scalars(
+            select(Execution).where(Execution.status.in_([str(s) for s in statuses]))
+        )
+        return list(result)
 
     async def fail(self, execution: Execution, *, error: dict[str, str]) -> None:
         execution.status = transition_status(

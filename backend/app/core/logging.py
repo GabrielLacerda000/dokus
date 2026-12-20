@@ -5,6 +5,9 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
+# Identifiers of the running workflow (execution_id, document_id, provider, model, ...):
+# merged into every log line emitted while it is set, including those of the graph nodes.
+log_context_var: ContextVar[dict[str, object] | None] = ContextVar("log_context", default=None)
 
 # Extra record attributes that are copied into the JSON line when present.
 _EXTRA_FIELDS = (
@@ -23,6 +26,8 @@ _EXTRA_FIELDS = (
     "output_tokens",
     "retry_count",
     "issue_count",
+    "error_type",
+    "error_message",
 )
 
 
@@ -37,6 +42,7 @@ class JsonFormatter(logging.Formatter):
             "message": record.getMessage(),
             "request_id": request_id_var.get(),
         }
+        payload.update(log_context_var.get() or {})
         for field in _EXTRA_FIELDS:
             if hasattr(record, field):
                 payload[field] = getattr(record, field)
