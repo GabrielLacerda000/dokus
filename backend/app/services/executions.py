@@ -219,10 +219,14 @@ async def run_execution(
         retry_count = 0
         try:
             llm = provider or build_llm_provider(settings)
-            pages = parse_document(
-                Path(document.file_path).read_bytes(),
-                max_bytes=settings.max_upload_bytes,
-                max_chars=settings.max_document_chars,
+            data = await asyncio.to_thread(Path(document.file_path).read_bytes)
+            pages = (
+                await asyncio.to_thread(
+                    parse_document,
+                    data,
+                    max_bytes=settings.max_upload_bytes,
+                    max_chars=settings.max_document_chars,
+                )
             ).pages
             graph = build_graph(llm, checkpointer)
             final = await _invoke(
