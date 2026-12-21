@@ -35,7 +35,7 @@ _ALLOWED: dict[ExecutionStatus, frozenset[ExecutionStatus]] = {
     ExecutionStatus.PENDING: frozenset({ExecutionStatus.RUNNING, ExecutionStatus.FAILED}),
     ExecutionStatus.RUNNING: frozenset(
         {
-            ExecutionStatus.AWAITING_REVIEW,
+            ExecutionStatus.AWAITING_REVIEW,  # also: startup sweep undoing an unfinished resume
             ExecutionStatus.COMPLETED,
             ExecutionStatus.REJECTED,
             ExecutionStatus.FAILED,

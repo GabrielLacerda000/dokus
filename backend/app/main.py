@@ -34,15 +34,15 @@ def create_app() -> FastAPI:
         app.state.engine = engine
         app.state.session_factory = create_session_factory(engine)
         try:
-            await fail_interrupted_executions(app.state.session_factory)
-        except Exception as exc:  # the sweep is housekeeping: it must never block startup
-            logger.error(
-                "startup sweep failed",
-                extra=error_log_extra(exc),
-            )
-        try:
             async with open_checkpointer(settings) as checkpointer:
                 app.state.checkpointer = checkpointer
+                try:
+                    await fail_interrupted_executions(app.state.session_factory, checkpointer)
+                except Exception as exc:  # housekeeping: it must never block startup
+                    logger.error(
+                        "startup sweep failed",
+                        extra=error_log_extra(exc),
+                    )
                 yield
         finally:
             await engine.dispose()
