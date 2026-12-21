@@ -95,3 +95,26 @@ async def test_the_database_rejects_two_active_executions_of_one_document(client
 async def test_reprocessing_an_unknown_document_returns_404(client):
     response = await client.post(f"/api/documents/{uuid.uuid4()}/executions")
     assert response.status_code == 404
+
+
+async def test_concurrent_executions_are_limited_by_the_semaphore(client, monkeypatch):
+    import asyncio
+
+    from app.api import scheduling
+
+    app = client._transport.app
+    app.state.execution_slots = asyncio.Semaphore(1)
+    running = peak = 0
+
+    async def slow_run(execution_id, **_):
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(0.3)
+        running -= 1
+
+    monkeypatch.setattr(scheduling, "run_execution", slow_run)
+
+    await asyncio.gather(*(upload(client) for _ in range(3)))
+
+    assert peak == 1
