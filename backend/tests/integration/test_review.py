@@ -311,3 +311,15 @@ async def test_a_crash_after_the_claim_without_a_resumable_checkpoint_fails(clie
     (execution,) = await restart_and_read([execution_id])
 
     assert execution["status"] == "failed"
+
+
+async def test_a_hung_llm_call_after_review_fails_the_execution(client, awaiting, hang_llm):
+    execution_id, _ = awaiting
+    hang_llm(0.2)
+
+    response = await review(client, execution_id, decision="approve", corrections={})
+
+    assert response.status_code == 202
+    execution = await get_execution(client, execution_id)
+    assert execution["status"] == "failed"
+    assert "timed out" in execution["error"]

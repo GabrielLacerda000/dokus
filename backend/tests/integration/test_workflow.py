@@ -1,7 +1,6 @@
 """Happy-path workflow, driven through the HTTP API with a FakeLLMProvider and real PostgreSQL."""
 
 import json
-import threading
 
 import pytest
 from sqlalchemy import text
@@ -116,21 +115,10 @@ async def test_an_unknown_document_completes_without_fields_or_review(client, us
     assert len(provider.calls) == 2  # classify + summary: no extraction call
 
 
-async def test_a_hung_llm_call_fails_the_execution_with_a_timeout(client):
-    release = threading.Event()
+async def test_a_hung_llm_call_fails_the_execution_with_a_timeout(client, hang_llm):
+    hang_llm(0.2)
 
-    class HangingProvider:
-        def generate_structured(self, prompt, schema, *, system=None):
-            release.wait(timeout=10)
-            raise LLMProviderError("released")
-
-    state = client._transport.app.state
-    state.llm_provider = HangingProvider()
-    state.settings = state.settings.model_copy(update={"execution_timeout_seconds": 0.2})
-    try:
-        document = await upload(client, "contrato.txt", CONTRACT_TEXT.encode())
-    finally:
-        release.set()
+    document = await upload(client, "contrato.txt", CONTRACT_TEXT.encode())
 
     execution = (await client.get(f"/api/executions/{document['execution_id']}")).json()
     assert execution["status"] == "failed"

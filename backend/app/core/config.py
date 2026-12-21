@@ -6,7 +6,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_DOCUMENT_CHARS = 200_000
 MAX_CONCURRENT_EXECUTIONS = 4
-EXECUTION_TIMEOUT_SECONDS = 300.0
+# Must cover several LLM calls, each retried up to 3 times at LLM_TIMEOUT_SECONDS (~3 min a call).
+EXECUTION_TIMEOUT_SECONDS = 900.0
 LLM_TIMEOUT_SECONDS = 60.0
 
 

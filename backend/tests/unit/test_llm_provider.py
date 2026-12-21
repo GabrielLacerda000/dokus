@@ -163,3 +163,14 @@ def test_missing_api_key_is_a_clear_configuration_error():
 
     with pytest.raises(LLMProviderError, match="LLM_API_KEY"):
         build_llm_provider(settings)
+
+
+def test_gemini_passes_the_request_timeout_to_the_sdk_client_in_milliseconds(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(
+        "app.ai.providers.gemini.genai.Client", lambda **kwargs: captured.update(kwargs)
+    )
+
+    GeminiProvider(model="gemini-test", api_key="k", timeout_seconds=2.5)
+
+    assert captured["http_options"].timeout == 2500

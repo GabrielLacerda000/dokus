@@ -34,9 +34,9 @@ class GeminiProvider:
     ) -> None:
         self._model = model
         if client is None:
-            http_options = (
-                types.HttpOptions(timeout=int(timeout_seconds * 1000)) if timeout_seconds else None
-            )
+            http_options = None
+            if timeout_seconds is not None:
+                http_options = types.HttpOptions(timeout=round(timeout_seconds * 1000))
             client = genai.Client(api_key=api_key, http_options=http_options)
         self._client = client
         self._sleep = sleep
