@@ -190,7 +190,7 @@ This creates the `documents` and `executions` tables. The LangGraph checkpoint t
 ### 5. Run the API
 
 ```bash
-uv run uvicorn app.main:app --reload
+uv run uvicorn app.main:app --reload --loop app.loop:selector_loop_factory
 ```
 
 The API is served at `http://127.0.0.1:8000`, interactive docs at `/docs`, and a health check at `GET /api/health`. Uploaded files are stored under `backend/storage/uploads/` (git-ignored). Run commands from `backend/`, since `.env` and the storage directory are resolved relative to it.

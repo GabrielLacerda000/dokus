@@ -18,7 +18,7 @@ uv run pytest                    # all tests
 uv run pytest path/to/test_x.py::test_name   # a single test
 uv run ruff check . && uv run ruff format .  # lint / format
 uv run alembic upgrade head      # apply migrations (once alembic/ is initialized)
-uv run uvicorn app.main:app --reload         # serve the API
+uv run uvicorn app.main:app --reload --loop app.loop:selector_loop_factory         # serve the API
 ```
 
 The backend is an unpackaged app in `backend/app/`, run with `uvicorn app.main:app` (`[tool.uv] package = false`). The planned frontend (Vue 3 + TypeScript + Vite, tested with Vitest) is not scaffolded.
