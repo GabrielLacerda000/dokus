@@ -8,7 +8,7 @@ from typing import Any
 from langgraph.types import Command
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.graph import build_graph, initial_state, load_state
+from app.ai.graph import build_graph, initial_state, is_paused_for_review, load_state
 from app.ai.providers.factory import build_llm_provider
 from app.ai.providers.llm import LLMProvider, LLMProviderError
 from app.core.config import Settings
@@ -295,11 +295,16 @@ async def resume_execution(
             log_context_var.reset(context_token)
 
 
-async def fail_interrupted_executions(session_factory: async_sessionmaker) -> int:
-    """Startup sweep: Executions left pending or running by a dead process are marked failed.
+async def fail_interrupted_executions(
+    session_factory: async_sessionmaker, checkpointer: Any | None = None
+) -> int:
+    """Startup sweep: Executions left pending or running by a dead process are recovered.
 
-    They are not rescheduled (BackgroundTasks is not a durable queue). Executions awaiting
-    review are intentionally left alone: they are paused on purpose, not interrupted.
+    An Execution claimed for resume (``review_data`` set) whose checkpoint is still parked at
+    ``human_review`` goes back to ``awaiting_review``: the reviewer's Decision was lost with the
+    process, but nothing else was, so they can submit again. Everything else is marked failed.
+    Nothing is rescheduled (BackgroundTasks is not a durable queue). Executions awaiting review
+    are left alone: they are paused on purpose, not interrupted.
     """
     async with session_factory() as session:
         repository = ExecutionRepository(session)
@@ -307,6 +312,22 @@ async def fail_interrupted_executions(session_factory: async_sessionmaker) -> in
             ExecutionStatus.PENDING, ExecutionStatus.RUNNING
         )
         for execution in interrupted:
+            extra = {
+                "execution_id": str(execution.id),
+                "document_id": str(execution.document_id),
+            }
+            if (
+                checkpointer is not None
+                and execution.status == ExecutionStatus.RUNNING
+                and execution.review_data is not None
+                and await is_paused_for_review(checkpointer, execution.thread_id)
+            ):
+                await repository.return_to_review(execution)
+                logger.warning(
+                    "execution returned to review",
+                    extra={**extra, "status": ExecutionStatus.AWAITING_REVIEW},
+                )
+                continue
             await repository.fail(
                 execution,
                 error={
@@ -315,11 +336,6 @@ async def fail_interrupted_executions(session_factory: async_sessionmaker) -> in
                 },
             )
             logger.warning(
-                "execution interrupted",
-                extra={
-                    "execution_id": str(execution.id),
-                    "document_id": str(execution.document_id),
-                    "status": ExecutionStatus.FAILED,
-                },
+                "execution interrupted", extra={**extra, "status": ExecutionStatus.FAILED}
             )
         return len(interrupted)
