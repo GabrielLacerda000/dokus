@@ -115,6 +115,16 @@ async def test_an_unknown_document_completes_without_fields_or_review(client, us
     assert len(provider.calls) == 2  # classify + summary: no extraction call
 
 
+async def test_a_hung_llm_call_fails_the_execution_with_a_timeout(client, hang_llm):
+    hang_llm(0.2)
+
+    document = await upload(client, "contrato.txt", CONTRACT_TEXT.encode())
+
+    execution = (await client.get(f"/api/executions/{document['execution_id']}")).json()
+    assert execution["status"] == "failed"
+    assert "timed out" in execution["error"]
+
+
 async def test_a_provider_failure_ends_the_execution_as_failed_with_the_error(client, use_llm):
     use_llm(LLMProviderError("model overloaded"))
 

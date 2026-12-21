@@ -10,6 +10,8 @@ def build_llm_provider(settings: Settings) -> LLMProvider:
         if settings.llm_api_key is None or not settings.llm_api_key.get_secret_value():
             raise LLMProviderError("LLM_API_KEY is required for the gemini provider")
         return GeminiProvider(
-            model=settings.llm_model, api_key=settings.llm_api_key.get_secret_value()
+            model=settings.llm_model,
+            api_key=settings.llm_api_key.get_secret_value(),
+            timeout_seconds=settings.llm_timeout_seconds,
         )
     raise LLMProviderError(f"Unknown LLM_PROVIDER: {settings.llm_provider!r}")

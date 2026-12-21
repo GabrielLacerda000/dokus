@@ -7,6 +7,7 @@ and drops it afterwards. The ``public`` schema and any other schema are never to
 import asyncio
 import os
 import sys
+import threading
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
@@ -19,6 +20,7 @@ from psycopg import sql
 from sqlalchemy import text
 
 from alembic import command
+from app.ai.providers.llm import LLMProviderError
 from app.core.config import Settings
 from app.main import create_app
 
@@ -82,3 +84,25 @@ async def client(db_schema: str, storage_dir: Path) -> AsyncIterator[httpx.Async
             yield http
         async with app.state.engine.begin() as conn:
             await conn.execute(text("TRUNCATE executions, documents CASCADE"))
+
+
+@pytest.fixture
+def hang_llm(client):
+    """Make every LLM call block until the test ends; returns a setter for the run time limit."""
+    release = threading.Event()
+
+    class HangingProvider:
+        def generate_structured(self, prompt, schema, *, system=None):
+            release.wait(timeout=10)
+            raise LLMProviderError("released")
+
+    state = client._transport.app.state
+
+    def _hang(timeout_seconds: float) -> None:
+        state.llm_provider = HangingProvider()
+        state.settings = state.settings.model_copy(
+            update={"execution_timeout_seconds": timeout_seconds}
+        )
+
+    yield _hang
+    release.set()

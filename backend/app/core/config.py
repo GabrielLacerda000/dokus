@@ -6,6 +6,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_DOCUMENT_CHARS = 200_000
 MAX_CONCURRENT_EXECUTIONS = 4
+# Must cover several LLM calls, each retried up to 3 times at LLM_TIMEOUT_SECONDS (~3 min a call).
+EXECUTION_TIMEOUT_SECONDS = 900.0
+LLM_TIMEOUT_SECONDS = 60.0
 
 
 class Settings(BaseSettings):
@@ -22,9 +25,14 @@ class Settings(BaseSettings):
     # Workflow runs in flight at once in this process; the rest wait for a slot.
     max_concurrent_executions: int = MAX_CONCURRENT_EXECUTIONS
 
+    # Wall-clock limit for one workflow run (or resume); the Execution fails when it is exceeded.
+    execution_timeout_seconds: float = EXECUTION_TIMEOUT_SECONDS
+
     llm_provider: str = "gemini"
     llm_api_key: SecretStr | None = None
     llm_model: str = "gemini-2.5-flash"
+    # HTTP timeout for a single LLM request (bounds the worker thread it occupies).
+    llm_timeout_seconds: float = LLM_TIMEOUT_SECONDS
 
     @field_validator("database_url")
     @classmethod

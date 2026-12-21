@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 import traceback
@@ -115,6 +116,29 @@ class ExecutionService:
         return resume
 
 
+class ExecutionTimeoutError(LLMProviderError):
+    """The run exceeded its wall-clock limit.
+
+    Subclasses ``LLMProviderError`` so ``safe_error`` keeps its (number-only) message.
+    """
+
+
+async def _invoke(graph: Any, graph_input: Any, thread_id: str, timeout_seconds: float) -> Any:
+    """Run the graph under a wall-clock limit so a hung LLM call cannot keep an Execution running.
+
+    Only our own deadline is reported as a timeout; a ``TimeoutError`` raised inside the graph
+    (socket, DB pool) propagates as itself. Cancelling does not stop the worker thread running the
+    synchronous provider: the provider's HTTP timeout (``LLM_TIMEOUT_SECONDS``) is what frees it.
+    """
+    try:
+        async with asyncio.timeout(timeout_seconds) as deadline:
+            return await graph.ainvoke(graph_input, {"configurable": {"thread_id": thread_id}})
+    except TimeoutError as exc:
+        if not deadline.expired():
+            raise
+        raise ExecutionTimeoutError(f"the execution timed out after {timeout_seconds:g}s") from exc
+
+
 def _bind_log_context(execution: Execution, settings: Settings):
     return log_context_var.set(
         {
@@ -201,9 +225,11 @@ async def run_execution(
                 max_chars=settings.max_document_chars,
             ).pages
             graph = build_graph(llm, checkpointer)
-            final = await graph.ainvoke(
+            final = await _invoke(
+                graph,
                 initial_state(str(document.id), pages),
-                {"configurable": {"thread_id": execution.thread_id}},
+                execution.thread_id,
+                settings.execution_timeout_seconds,
             )
             retry_count = final["retry_count"]
             if final.get("__interrupt__"):
@@ -265,8 +291,11 @@ async def resume_execution(
         try:
             llm = provider or build_llm_provider(settings)
             graph = build_graph(llm, checkpointer)
-            final = await graph.ainvoke(
-                Command(resume=decision), {"configurable": {"thread_id": execution.thread_id}}
+            final = await _invoke(
+                graph,
+                Command(resume=decision),
+                execution.thread_id,
+                settings.execution_timeout_seconds,
             )
             if final["status"] == ExecutionStatus.REJECTED:
                 await repository.reject(execution, document)
