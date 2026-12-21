@@ -26,13 +26,14 @@ class DocumentService:
         self._repository = repository
         self._storage = storage
         self._max_bytes = settings.max_upload_bytes
+        self._max_chars = settings.max_document_chars
 
     @property
     def max_upload_bytes(self) -> int:
         return self._max_bytes
 
     async def upload(self, filename: str, data: bytes) -> DocumentWithStatus:
-        parsed = parse_document(data, max_bytes=self._max_bytes)
+        parsed = parse_document(data, max_bytes=self._max_bytes, max_chars=self._max_chars)
         document_id = uuid.uuid4()
         path = self._storage.save(document_id, parsed.extension, data)
         document = Document(
@@ -50,7 +51,10 @@ class DocumentService:
         return DocumentWithStatus(document, execution.id, execution.status)
 
     async def reprocess(self, document_id: uuid.UUID) -> Execution | None:
-        """Start a new pending Execution of an existing Document (None if it does not exist)."""
+        """Start a new pending Execution of an existing Document (None if it does not exist).
+
+        Raises ``ActiveExecutionError`` if the Document already has an unfinished Execution.
+        """
         if await self._repository.get(document_id) is None:
             return None
         execution = _new_execution(document_id)

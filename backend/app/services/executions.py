@@ -196,7 +196,9 @@ async def run_execution(
         try:
             llm = provider or build_llm_provider(settings)
             pages = parse_document(
-                Path(document.file_path).read_bytes(), max_bytes=settings.max_upload_bytes
+                Path(document.file_path).read_bytes(),
+                max_bytes=settings.max_upload_bytes,
+                max_chars=settings.max_document_chars,
             ).pages
             graph = build_graph(llm, checkpointer)
             final = await graph.ainvoke(

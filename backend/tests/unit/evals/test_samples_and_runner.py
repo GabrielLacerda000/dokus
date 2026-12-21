@@ -31,7 +31,9 @@ def test_sample_set_has_the_agreed_coverage():
 
 def test_every_sample_is_parseable_and_only_trap_cnpjs_are_invalid():
     for sample in load_samples(SAMPLES_DIR):
-        pages = parse_document(sample.path.read_bytes(), max_bytes=1_000_000).pages
+        pages = parse_document(
+            sample.path.read_bytes(), max_bytes=1_000_000, max_chars=1_000_000
+        ).pages
         cnpjs = CNPJ.findall(" ".join(pages))
         invalid = [c for c in cnpjs if not is_valid_cnpj(c)]
         assert bool(invalid) == ("issuer_tax_id" in sample.expected.issues), sample.name

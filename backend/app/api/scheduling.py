@@ -1,6 +1,7 @@
 """The single entry point routes use to schedule workflow work as background tasks."""
 
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from fastapi import BackgroundTasks, Request
@@ -19,10 +20,22 @@ class WorkflowScheduler:
         self._background = background
 
     def run(self, execution_id: uuid.UUID) -> None:
-        self._background.add_task(run_execution, execution_id, **self._resources())
+        self._background.add_task(self._limited(run_execution), execution_id, **self._resources())
 
     def resume(self, execution_id: uuid.UUID, decision: dict[str, Any]) -> None:
-        self._background.add_task(resume_execution, execution_id, decision, **self._resources())
+        self._background.add_task(
+            self._limited(resume_execution), execution_id, decision, **self._resources()
+        )
+
+    def _limited(self, work: Callable[..., Awaitable[None]]) -> Callable[..., Awaitable[None]]:
+        """Wrap ``work`` so at most ``max_concurrent_executions`` run at once; the rest wait."""
+        slots = self._state.execution_slots
+
+        async def run_in_slot(*args: Any, **kwargs: Any) -> None:
+            async with slots:
+                await work(*args, **kwargs)
+
+        return run_in_slot
 
     def _resources(self) -> dict[str, Any]:
         state = self._state

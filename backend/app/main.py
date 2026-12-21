@@ -29,6 +29,7 @@ def create_app() -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine = create_engine(settings)
         app.state.settings = settings
+        app.state.execution_slots = asyncio.Semaphore(settings.max_concurrent_executions)
         app.state.llm_provider = None  # built from settings on first run unless injected
         app.state.engine = engine
         app.state.session_factory = create_session_factory(engine)
