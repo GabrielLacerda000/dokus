@@ -230,18 +230,23 @@ async def test_reviewing_an_unknown_execution_is_a_404(client):
     assert (await review(client, missing, decision="reject")).status_code == 404
 
 
-async def test_a_failure_while_resuming_ends_the_execution_as_failed(client, awaiting):
+async def test_a_summary_failure_after_review_does_not_discard_the_reviewers_work(client, awaiting):
     from app.ai.providers.llm import LLMProviderError
 
     execution_id, _ = awaiting
     client._transport.app.state.llm_provider = FakeLLMProvider([LLMProviderError("overloaded")])
 
-    response = await review(client, execution_id, decision="approve")
+    response = await review(
+        client, execution_id, decision="approve", corrections={"issuer_tax_id": VALID_CNPJ}
+    )
 
     assert response.status_code == 202
     execution = await get_execution(client, execution_id)
-    assert execution["status"] == "failed"
-    assert "overloaded" in execution["error"]
+    assert execution["status"] == "completed"
+    result = (await client.get(f"/api/executions/{execution_id}/result")).json()
+    assert result["fields"]["issuer_tax_id"] == VALID_CNPJ
+    assert result["human_provided_fields"] == ["issuer_tax_id"]
+    assert result["summary"]  # a deterministic fallback, not the model's
 
 
 async def test_corrections_never_reach_the_logs(client, awaiting, capsys):
