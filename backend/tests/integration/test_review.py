@@ -2,12 +2,14 @@
 
 import asyncio
 
+import httpx
 import pytest
 from sqlalchemy import text
 
 from app.ai.providers.fake import FakeLLMProvider
 from app.ai.schemas import Classification, InvoiceExtraction, Summary
 from app.domain.documents.schemas import Evidence, InvoiceData
+from app.main import create_app
 
 pytestmark = pytest.mark.integration
 
@@ -230,18 +232,23 @@ async def test_reviewing_an_unknown_execution_is_a_404(client):
     assert (await review(client, missing, decision="reject")).status_code == 404
 
 
-async def test_a_failure_while_resuming_ends_the_execution_as_failed(client, awaiting):
+async def test_a_summary_failure_after_review_does_not_discard_the_reviewers_work(client, awaiting):
     from app.ai.providers.llm import LLMProviderError
 
     execution_id, _ = awaiting
     client._transport.app.state.llm_provider = FakeLLMProvider([LLMProviderError("overloaded")])
 
-    response = await review(client, execution_id, decision="approve")
+    response = await review(
+        client, execution_id, decision="approve", corrections={"issuer_tax_id": VALID_CNPJ}
+    )
 
     assert response.status_code == 202
     execution = await get_execution(client, execution_id)
-    assert execution["status"] == "failed"
-    assert "overloaded" in execution["error"]
+    assert execution["status"] == "completed"
+    result = (await client.get(f"/api/executions/{execution_id}/result")).json()
+    assert result["fields"]["issuer_tax_id"] == VALID_CNPJ
+    assert result["human_provided_fields"] == ["issuer_tax_id"]
+    assert result["summary"]  # a deterministic fallback, not the model's
 
 
 async def test_corrections_never_reach_the_logs(client, awaiting, capsys):
@@ -255,3 +262,52 @@ async def test_corrections_never_reach_the_logs(client, awaiting, capsys):
     out = capsys.readouterr().out
     assert VALID_CNPJ not in out
     assert "Loja X" not in out
+
+
+async def crash_after_claim(client, execution_id) -> None:
+    """Mimic a process that died right after ``claim_for_resume``."""
+    async with client._transport.app.state.engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE executions SET status = 'running', "
+                "review_data = CAST(:data AS jsonb) WHERE id = :id"
+            ),
+            {"id": execution_id, "data": '{"decision": "approve", "corrections": {}}'},
+        )
+
+
+async def test_a_crash_after_the_claim_returns_the_execution_to_review(client, awaiting):
+    execution_id, _ = awaiting
+    await crash_after_claim(client, execution_id)
+
+    app = create_app()  # a restart: the startup sweep runs in its lifespan
+    async with app.router.lifespan_context(app):
+        app.state.llm_provider = FakeLLMProvider([Summary(text="Nota fiscal revisada.")])
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+            assert (await get_execution(http, execution_id))["status"] == "awaiting_review"
+
+            response = await review(
+                http, execution_id, decision="approve", corrections={"issuer_tax_id": VALID_CNPJ}
+            )
+
+            assert response.status_code == 202
+            assert (await get_execution(http, execution_id))["status"] == "completed"
+            result = (await http.get(f"/api/executions/{execution_id}/result")).json()
+            assert result["fields"]["issuer_tax_id"] == VALID_CNPJ
+
+
+async def test_a_crash_after_the_claim_without_a_resumable_checkpoint_fails(client):
+    from tests.integration.test_observability import restart_and_read, seed_execution
+
+    engine = client._transport.app.state.engine
+    execution_id = await seed_execution(engine, "running")
+    async with engine.begin() as conn:
+        await conn.execute(
+            text('UPDATE executions SET review_data = \'{"decision": "reject"}\' WHERE id = :id'),
+            {"id": execution_id},
+        )
+
+    (execution,) = await restart_and_read([execution_id])
+
+    assert execution["status"] == "failed"

@@ -95,6 +95,14 @@ class ExecutionRepository:
         await self._session.commit()
         return result.rowcount == 1
 
+    async def return_to_review(self, execution: Execution) -> None:
+        """Undo a claim whose resume never finished; the reviewer can submit again."""
+        execution.status = transition_status(
+            ExecutionStatus(execution.status), ExecutionStatus.AWAITING_REVIEW
+        )
+        execution.review_data = None
+        await self._session.commit()
+
     async def reject(self, execution: Execution, document: Document) -> None:
         execution.status = transition_status(
             ExecutionStatus(execution.status), ExecutionStatus.REJECTED

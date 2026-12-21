@@ -93,3 +93,10 @@ async def load_state(checkpointer: Any, thread_id: str) -> DocumentState:
     graph = build_graph(cast(LLMProvider, None), checkpointer)
     snapshot = await graph.aget_state({"configurable": {"thread_id": thread_id}})
     return cast(DocumentState, snapshot.values)
+
+
+async def is_paused_for_review(checkpointer: Any, thread_id: str) -> bool:
+    """True if the run is still parked at ``human_review``, so a Decision can resume it."""
+    graph = build_graph(cast(LLMProvider, None), checkpointer)
+    snapshot = await graph.aget_state({"configurable": {"thread_id": thread_id}})
+    return tuple(snapshot.next) == (WorkflowNode.HUMAN_REVIEW,)

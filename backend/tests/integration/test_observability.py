@@ -176,7 +176,7 @@ async def test_a_failing_startup_sweep_is_logged_and_does_not_block_startup(
 
     secret = "secret detail postgres://user:pw@host/db"
 
-    async def broken_sweep(_session_factory):
+    async def broken_sweep(_session_factory, _checkpointer):
         raise RuntimeError(secret)
 
     monkeypatch.setattr(main, "fail_interrupted_executions", broken_sweep)
