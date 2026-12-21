@@ -7,6 +7,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from app.ai.graph import build_graph, initial_state
 from app.ai.providers.llm import LLMProvider
+from app.core.config import MAX_DOCUMENT_CHARS
 from app.evals.dataset import Sample
 from app.evals.metrics import SampleResult
 from app.services.document_parsing import parse_document
@@ -18,7 +19,9 @@ async def run_sample(graph: Any, sample: Sample) -> SampleResult:
     started = time.perf_counter()
     pages: list[str] = []
     try:
-        pages = parse_document(sample.path.read_bytes(), max_bytes=MAX_SAMPLE_BYTES).pages
+        pages = parse_document(
+            sample.path.read_bytes(), max_bytes=MAX_SAMPLE_BYTES, max_chars=MAX_DOCUMENT_CHARS
+        ).pages
         config = {"configurable": {"thread_id": sample.name}}
         await graph.ainvoke(initial_state(sample.name, pages), config)
         # A run paused for human review has no return value worth reading; the checkpoint

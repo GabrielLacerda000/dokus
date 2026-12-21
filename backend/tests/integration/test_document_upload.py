@@ -171,3 +171,15 @@ async def test_an_oversized_upload_is_aborted_without_reading_the_whole_body(cli
     assert response.status_code == 413
     assert bytes_read < len(body)  # stopped shortly after the limit
     assert (await client.get("/api/documents")).json() == []
+
+
+async def test_a_document_with_too_much_text_is_refused_before_any_llm_call(client):
+    client._transport.app.state.settings.max_document_chars = 100
+
+    response = await client.post(
+        "/api/documents", files={"file": ("long.txt", b"a" * 101, "text/plain")}
+    )
+
+    assert response.status_code == 413
+    assert "100" in response.json()["detail"]
+    assert (await client.get("/api/documents")).json() == []

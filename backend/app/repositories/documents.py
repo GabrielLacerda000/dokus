@@ -2,10 +2,16 @@ import uuid
 from dataclasses import dataclass
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.models import Document, Execution
+from app.models.document import ONE_ACTIVE_EXECUTION_INDEX
+
+
+class ActiveExecutionError(Exception):
+    """The Document already has a pending, running or awaiting_review Execution."""
 
 
 @dataclass(frozen=True)
@@ -39,7 +45,13 @@ class DocumentRepository:
 
     async def add_execution(self, execution: Execution) -> None:
         self._session.add(execution)
-        await self._session.commit()
+        try:
+            await self._session.commit()
+        except IntegrityError as exc:
+            await self._session.rollback()
+            if ONE_ACTIVE_EXECUTION_INDEX in str(exc.orig):
+                raise ActiveExecutionError from exc
+            raise
 
     async def list(self) -> list[DocumentWithStatus]:
         result = await self._session.execute(

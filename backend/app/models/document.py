@@ -1,11 +1,14 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, func
+from sqlalchemy import DateTime, ForeignKey, Index, String, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+
+ONE_ACTIVE_EXECUTION_INDEX = "uq_executions_one_active_per_document"
+ACTIVE_STATUSES_SQL = "status IN ('pending', 'running', 'awaiting_review')"
 
 
 class Document(Base):
@@ -23,6 +26,15 @@ class Document(Base):
 
 class Execution(Base):
     __tablename__ = "executions"
+    __table_args__ = (
+        # A Document has at most one unfinished Execution (also bounds LLM cost per Document).
+        Index(
+            ONE_ACTIVE_EXECUTION_INDEX,
+            "document_id",
+            unique=True,
+            postgresql_where=text(ACTIVE_STATUSES_SQL),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     document_id: Mapped[uuid.UUID] = mapped_column(

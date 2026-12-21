@@ -29,13 +29,21 @@ def file_too_large(max_bytes: int) -> InvalidDocumentError:
     )
 
 
-def parse_document(data: bytes, *, max_bytes: int) -> ParsedDocument:
-    """Validate an upload by its content and extract its text per page (TXT is one page)."""
+def text_too_long(max_chars: int) -> InvalidDocumentError:
+    return InvalidDocumentError(f"Document text exceeds the maximum of {max_chars} characters", 413)
+
+
+def parse_document(data: bytes, *, max_bytes: int, max_chars: int) -> ParsedDocument:
+    """Validate an upload by its content and extract its text per page (TXT is one page).
+
+    The whole text is sent to the LLM, so its length is capped as well as the file size.
+    """
     if len(data) > max_bytes:
         raise file_too_large(max_bytes)
-    if data.lstrip()[:5] == PDF_MAGIC:
-        return _parse_pdf(data)
-    return _parse_txt(data)
+    parsed = _parse_pdf(data) if data.lstrip()[:5] == PDF_MAGIC else _parse_txt(data)
+    if sum(len(page) for page in parsed.pages) > max_chars:
+        raise text_too_long(max_chars)
+    return parsed
 
 
 def _parse_pdf(data: bytes) -> ParsedDocument:

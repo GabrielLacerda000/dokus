@@ -4,6 +4,8 @@ from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_DOCUMENT_CHARS = 200_000
+MAX_CONCURRENT_EXECUTIONS = 4
 
 
 class Settings(BaseSettings):
@@ -15,6 +17,10 @@ class Settings(BaseSettings):
     database_schema: str | None = None
     storage_dir: Path = Path("storage")
     max_upload_bytes: int = MAX_UPLOAD_BYTES
+    # Text sent to the LLM (per classification and extraction call); longer documents are refused.
+    max_document_chars: int = MAX_DOCUMENT_CHARS
+    # Workflow runs in flight at once in this process; the rest wait for a slot.
+    max_concurrent_executions: int = MAX_CONCURRENT_EXECUTIONS
 
     llm_provider: str = "gemini"
     llm_api_key: SecretStr | None = None

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from app.api.deps import get_document_service, get_scheduler
 from app.api.scheduling import WorkflowScheduler
 from app.api.schemas import DocumentRead, ExecutionRead
+from app.repositories.documents import ActiveExecutionError
 from app.services.document_parsing import InvalidDocumentError, file_too_large
 from app.services.documents import DocumentService
 
@@ -58,7 +59,12 @@ async def get_document(document_id: uuid.UUID, service: Service) -> DocumentRead
 async def reprocess_document(
     document_id: uuid.UUID, service: Service, scheduler: Scheduler
 ) -> ExecutionRead:
-    execution = await service.reprocess(document_id)
+    try:
+        execution = await service.reprocess(document_id)
+    except ActiveExecutionError as exc:
+        raise HTTPException(
+            status_code=409, detail="The document already has an execution in progress"
+        ) from exc
     if execution is None:
         raise HTTPException(status_code=404, detail="Document not found")
     scheduler.run(execution.id)
