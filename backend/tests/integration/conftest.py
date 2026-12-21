@@ -43,6 +43,10 @@ def event_loop_policy():
 def db_schema() -> Iterator[str]:
     database_url = Settings().database_url
     if not database_url:
+        # Locally the integration tests are optional; in CI a missing database must not turn
+        # the check green by silently skipping them.
+        if os.environ.get("CI"):
+            pytest.fail("DATABASE_URL is not configured, but integration tests are required in CI")
         pytest.skip("DATABASE_URL is not configured")
     schema = f"test_{uuid.uuid4().hex[:12]}"
     previous = {k: os.environ.get(k) for k in ("DATABASE_URL", "DATABASE_SCHEMA")}
