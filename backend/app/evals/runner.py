@@ -1,0 +1,66 @@
+"""Runs the workflow graph directly on a parsed sample (no database, no checkpointer)."""
+
+import time
+from typing import Any
+
+from langgraph.checkpoint.memory import MemorySaver
+
+from app.ai.graph import build_graph, initial_state
+from app.ai.providers.llm import LLMProvider
+from app.evals.dataset import Sample
+from app.evals.metrics import SampleResult
+from app.services.document_parsing import parse_document
+
+MAX_SAMPLE_BYTES = 10 * 1024 * 1024
+
+
+async def run_sample(graph: Any, sample: Sample) -> SampleResult:
+    started = time.perf_counter()
+    pages: list[str] = []
+    try:
+        pages = parse_document(sample.path.read_bytes(), max_bytes=MAX_SAMPLE_BYTES).pages
+        config = {"configurable": {"thread_id": sample.name}}
+        await graph.ainvoke(initial_state(sample.name, pages), config)
+        # A run paused for human review has no return value worth reading; the checkpoint
+        # holds the state either way.
+        state = (await graph.aget_state(config)).values
+    except Exception as exc:  # one failing document must not abort the whole eval
+        return SampleResult(
+            name=sample.name,
+            expected=sample.expected,
+            category=None,
+            data=None,
+            issue_fields=[],
+            evidence=[],
+            pages=pages,
+            latency_seconds=time.perf_counter() - started,
+            input_tokens=0,
+            output_tokens=0,
+            error=f"{type(exc).__name__}: {exc}",
+        )
+    return SampleResult(
+        name=sample.name,
+        expected=sample.expected,
+        category=state["document_type"],
+        data=state["extracted_data"],
+        issue_fields=[issue["field"] for issue in state["validation_errors"]],
+        evidence=state["evidence"],
+        pages=pages,
+        latency_seconds=time.perf_counter() - started,
+        input_tokens=state["usage"]["input_tokens"],
+        output_tokens=state["usage"]["output_tokens"],
+        error=None,
+    )
+
+
+async def run_samples(provider: LLMProvider, samples: list[Sample]) -> list[SampleResult]:
+    # In-memory checkpointer: no database needed, and documents that would go to human
+    # review simply stay paused with their Issues recorded in the state.
+    graph = build_graph(provider, MemorySaver())
+    results = []
+    for sample in samples:
+        result = await run_sample(graph, sample)
+        status = f"error: {result.error}" if result.error else result.category
+        print(f"{sample.name}: {status} ({result.latency_seconds:.1f}s)", flush=True)
+        results.append(result)
+    return results

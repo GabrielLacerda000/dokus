@@ -1,0 +1,21 @@
+{
+  "category": "invoice",
+  "fields": {
+    "issuer": "Papelaria Central Comércio Ltda.",
+    "recipient": "Maria Aparecida Souza",
+    "issuer_tax_id": "11.223.344/0001-86",
+    "total_amount": "590.00",
+    "issue_date": "2024-07-03",
+    "items": [
+      {
+        "amount": "420.00"
+      },
+      {
+        "amount": "75.00"
+      },
+      {
+        "amount": "95.00"
+      }
+    ]
+  }
+}

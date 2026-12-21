@@ -1,0 +1,20 @@
+{
+  "category": "commercial_proposal",
+  "fields": {
+    "company": "Gráfica Tinta Viva Ltda.",
+    "services": [
+      {
+        "amount": "6400.00"
+      },
+      {
+        "amount": "600.00"
+      }
+    ],
+    "total_price": "7000.00",
+    "document_date": "2024-11-20",
+    "expiration_date": "2024-10-20"
+  },
+  "issues": [
+    "expiration_date"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "category": "contract",
+  "fields": {
+    "parties": [
+      "Imobiliária Vale Verde Ltda.",
+      "Café Aroma Serviços de Alimentação Ltda."
+    ],
+    "total_amount": "108000.00",
+    "start_date": "2024-06-01",
+    "end_date": "2027-05-31"
+  }
+}

@@ -1,0 +1,323 @@
+import logging
+import time
+import traceback
+import uuid
+from pathlib import Path
+from typing import Any
+
+from langgraph.types import Command
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.ai.graph import build_graph, initial_state, load_state
+from app.ai.providers.factory import build_llm_provider
+from app.ai.providers.llm import LLMProvider, LLMProviderError
+from app.core.config import Settings
+from app.core.logging import log_context_var
+from app.core.timing import elapsed_ms
+from app.domain.documents.corrections import apply_corrections
+from app.domain.documents.enums import DocumentCategory
+from app.domain.documents.schemas import Evidence, Issue
+from app.domain.executions.schemas import Decision, ExecutionStatus
+from app.models import Document, Execution
+from app.repositories.executions import ExecutionRepository
+from app.services.document_parsing import parse_document
+
+logger = logging.getLogger("app.workflow")
+
+
+MAX_ERROR_MESSAGE_LENGTH = 300
+GENERIC_ERROR_MESSAGE = "the workflow failed unexpectedly"
+
+
+def safe_error(exc: BaseException) -> dict[str, str]:
+    """The only description of a workflow failure that is stored, returned or logged.
+
+    Exception messages can echo document text, extracted values or keys (Pydantic validation
+    errors do), so only ``LLMProviderError`` messages, which we write, are kept (length-limited).
+    """
+    message = GENERIC_ERROR_MESSAGE
+    if isinstance(exc, LLMProviderError):
+        message = str(exc)[:MAX_ERROR_MESSAGE_LENGTH]
+    return {"type": type(exc).__name__, "message": message}
+
+
+def error_log_extra(exc: BaseException) -> dict[str, str]:
+    """Log fields for a workflow failure: safe message plus a frames-only stack (no values)."""
+    error = safe_error(exc)
+    return {
+        "error_type": error["type"],
+        "error_message": error["message"],
+        "error_stack": "".join(traceback.format_tb(exc.__traceback__)),
+    }
+
+
+class ExecutionNotFoundError(Exception):
+    pass
+
+
+class NotAwaitingReviewError(Exception):
+    """The Execution is not (or is no longer) awaiting Review."""
+
+
+class InvalidCorrectionsError(Exception):
+    def __init__(self, issues: list[Issue]) -> None:
+        super().__init__("invalid corrections")
+        self.issues = issues
+
+
+class ExecutionService:
+    """Reads Executions for the API."""
+
+    def __init__(self, repository: ExecutionRepository, checkpointer: Any) -> None:
+        self._repository = repository
+        self._checkpointer = checkpointer
+
+    async def get(self, execution_id: uuid.UUID) -> Execution | None:
+        return await self._repository.get(execution_id)
+
+    async def document_type(self, execution: Execution) -> str | None:
+        document = await self._repository.get_document(execution.document_id)
+        return document.document_type if document else None
+
+    async def submit_review(
+        self,
+        execution_id: uuid.UUID,
+        decision: Decision,
+        corrections: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        """Validate a Decision, claim the Execution atomically and return the resume value.
+
+        Corrections are validated before anything changes; the ``awaiting_review`` -> ``running``
+        claim is a conditional UPDATE, so only one concurrent submission can resume the graph.
+        """
+        execution = await self._repository.get(execution_id)
+        if execution is None:
+            raise ExecutionNotFoundError
+        if execution.status != ExecutionStatus.AWAITING_REVIEW:
+            raise NotAwaitingReviewError
+        resume: dict[str, Any] = {"decision": Decision(decision).value}
+        if decision == Decision.APPROVE:
+            resume["corrections"] = corrections or {}
+        if corrections:
+            state = await load_state(self._checkpointer, execution.thread_id)
+            result = apply_corrections(
+                DocumentCategory(state["document_type"]),
+                state["extracted_data"] or {},
+                [Evidence(**item) for item in state["evidence"]],
+                state["document_pages"],
+                corrections,
+            )
+            if result.issues:
+                raise InvalidCorrectionsError(result.issues)
+            resume["corrections"] = result.corrections
+        if not await self._repository.claim_for_resume(execution_id, resume):
+            raise NotAwaitingReviewError
+        return resume
+
+
+def _bind_log_context(execution: Execution, settings: Settings):
+    return log_context_var.set(
+        {
+            "execution_id": str(execution.id),
+            "document_id": str(execution.document_id),
+            "llm_provider": settings.llm_provider,
+            "llm_model": settings.llm_model,
+        }
+    )
+
+
+def _usage(final: dict[str, Any], settings: Settings) -> dict[str, Any]:
+    return {**final["usage"], "provider": settings.llm_provider, "model": settings.llm_model}
+
+
+async def _complete(
+    repository: ExecutionRepository,
+    execution: Execution,
+    document: Document,
+    final: dict[str, Any],
+    settings: Settings,
+) -> None:
+    await repository.complete(
+        execution,
+        document,
+        document_type=final["document_type"],
+        extracted_data=final["extracted_data"],
+        validation_errors=final["validation_errors"],
+        final_report={**final["final_report"], "evidence": final["evidence"]},
+        model_usage=_usage(final, settings),
+    )
+
+
+async def _fail(
+    session: AsyncSession,
+    repository: ExecutionRepository,
+    execution_id: uuid.UUID,
+    exc: Exception,
+    started: float,
+    **extra: Any,
+) -> None:
+    """Record a workflow failure; only the safe error description is stored or logged."""
+    await session.rollback()
+    execution = await repository.get(execution_id)
+    await repository.fail(execution, error=safe_error(exc))
+    logger.error(
+        "execution failed",
+        extra={
+            "status": ExecutionStatus.FAILED,
+            **extra,
+            **error_log_extra(exc),
+            "duration_ms": elapsed_ms(started),
+        },
+    )
+
+
+async def run_execution(
+    execution_id: uuid.UUID,
+    *,
+    session_factory: async_sessionmaker,
+    settings: Settings,
+    provider: LLMProvider | None,
+    checkpointer: Any | None = None,
+) -> None:
+    """Background task: process one pending Execution with its own database session.
+
+    ``BackgroundTasks`` is not a durable queue; an unfinished run is lost if the process dies.
+    """
+    started = time.perf_counter()
+    async with session_factory() as session:
+        repository = ExecutionRepository(session)
+        execution = await repository.get(execution_id)
+        if execution is None or execution.status != ExecutionStatus.PENDING:
+            return
+        document = await repository.get_document(execution.document_id)
+        await repository.mark_running(execution)
+        context_token = _bind_log_context(execution, settings)
+        retry_count = 0
+        try:
+            llm = provider or build_llm_provider(settings)
+            pages = parse_document(
+                Path(document.file_path).read_bytes(), max_bytes=settings.max_upload_bytes
+            ).pages
+            graph = build_graph(llm, checkpointer)
+            final = await graph.ainvoke(
+                initial_state(str(document.id), pages),
+                {"configurable": {"thread_id": execution.thread_id}},
+            )
+            retry_count = final["retry_count"]
+            if final.get("__interrupt__"):
+                await repository.await_review(
+                    execution,
+                    document,
+                    document_type=final["document_type"],
+                    extracted_data=final["extracted_data"],
+                    validation_errors=final["validation_errors"],
+                    model_usage=_usage(final, settings),
+                )
+                logger.info(
+                    "execution awaiting review",
+                    extra={
+                        "status": ExecutionStatus.AWAITING_REVIEW,
+                        "retry_count": retry_count,
+                        "issue_count": len(final["validation_errors"]),
+                        "duration_ms": elapsed_ms(started),
+                    },
+                )
+                return
+            await _complete(repository, execution, document, final, settings)
+            logger.info(
+                "execution finished",
+                extra={
+                    "status": ExecutionStatus.COMPLETED,
+                    "retry_count": retry_count,
+                    "duration_ms": elapsed_ms(started),
+                    **final["usage"],
+                },
+            )
+        except Exception as exc:
+            await _fail(session, repository, execution_id, exc, started, retry_count=retry_count)
+        finally:
+            log_context_var.reset(context_token)
+
+
+async def resume_execution(
+    execution_id: uuid.UUID,
+    decision: dict[str, Any],
+    *,
+    session_factory: async_sessionmaker,
+    settings: Settings,
+    provider: LLMProvider | None,
+    checkpointer: Any,
+) -> None:
+    """Background task: resume a claimed (``running``) Execution from its checkpoint.
+
+    Own database session, like ``run_execution``. Never logs corrections or extracted values.
+    """
+    started = time.perf_counter()
+    async with session_factory() as session:
+        repository = ExecutionRepository(session)
+        execution = await repository.get(execution_id)
+        if execution is None or execution.status != ExecutionStatus.RUNNING:
+            return
+        document = await repository.get_document(execution.document_id)
+        context_token = _bind_log_context(execution, settings)
+        try:
+            llm = provider or build_llm_provider(settings)
+            graph = build_graph(llm, checkpointer)
+            final = await graph.ainvoke(
+                Command(resume=decision), {"configurable": {"thread_id": execution.thread_id}}
+            )
+            if final["status"] == ExecutionStatus.REJECTED:
+                await repository.reject(execution, document)
+                logger.info(
+                    "execution rejected",
+                    extra={
+                        "status": ExecutionStatus.REJECTED,
+                        "duration_ms": elapsed_ms(started),
+                    },
+                )
+                return
+            await _complete(repository, execution, document, final, settings)
+            logger.info(
+                "execution finished",
+                extra={
+                    "status": ExecutionStatus.COMPLETED,
+                    "retry_count": final["retry_count"],
+                    "human_corrected_count": len(final["human_corrected_fields"]),
+                    "duration_ms": elapsed_ms(started),
+                    **final["usage"],
+                },
+            )
+        except Exception as exc:
+            await _fail(session, repository, execution_id, exc, started)
+        finally:
+            log_context_var.reset(context_token)
+
+
+async def fail_interrupted_executions(session_factory: async_sessionmaker) -> int:
+    """Startup sweep: Executions left pending or running by a dead process are marked failed.
+
+    They are not rescheduled (BackgroundTasks is not a durable queue). Executions awaiting
+    review are intentionally left alone: they are paused on purpose, not interrupted.
+    """
+    async with session_factory() as session:
+        repository = ExecutionRepository(session)
+        interrupted = await repository.list_by_status(
+            ExecutionStatus.PENDING, ExecutionStatus.RUNNING
+        )
+        for execution in interrupted:
+            await repository.fail(
+                execution,
+                error={
+                    "type": "interrupted",
+                    "message": "the process stopped before the execution finished",
+                },
+            )
+            logger.warning(
+                "execution interrupted",
+                extra={
+                    "execution_id": str(execution.id),
+                    "document_id": str(execution.document_id),
+                    "status": ExecutionStatus.FAILED,
+                },
+            )
+        return len(interrupted)

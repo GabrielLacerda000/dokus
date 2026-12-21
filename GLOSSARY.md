@@ -1,0 +1,47 @@
+# DocFlow AI
+
+A document-intelligence app: a user submits a document, the system works out what it is, pulls structured data out of it, checks that data, and asks a person to step in when the data can't be trusted.
+
+## Language
+
+**Document**:
+A PDF with selectable text or a TXT file submitted by a user for processing.
+_Avoid_: File, upload
+
+**Document category**:
+What kind of document it is: `contract`, `invoice`, `commercial_proposal` or `unknown`. `unknown` is a valid answer, never a forced guess.
+_Avoid_: Document type, class
+
+The API and the database column are still named `document_type`; the field carries the Document category.
+
+**Execution**:
+One processing run of a Document. A Document can have many Executions.
+_Avoid_: Job, run, workflow instance
+
+**Extraction**:
+The structured field values pulled from a Document according to its Document category.
+_Avoid_: Parsing result
+
+**Evidence**:
+For one extracted field, the literal quote from the Document and the page it came from.
+_Avoid_: Source, citation, reference
+
+**Issue**:
+A field that failed deterministic validation, with the reason and the value that was extracted.
+_Avoid_: Error, inconsistency
+
+**Review**:
+The pause in an Execution where a person looks at the Issues and decides what to do.
+_Avoid_: Approval step, manual check
+
+**Decision**:
+A person's answer in a Review: `approve` (optionally with Corrections) or `reject`.
+_Avoid_: Verdict, outcome
+
+**Correction**:
+A value a person supplies for an extracted field during a Review. It is never overwritten by later model output.
+_Avoid_: Override, edit, fix
+
+**Execution status**:
+Where an Execution stands: `pending`, `running`, `awaiting_review`, `completed`, `rejected` or `failed`. A Document has no status of its own; it takes the status of its latest Execution.
+_Avoid_: State, phase

@@ -82,7 +82,8 @@ Unknown document types must be classified as `unknown`, without forcing an incor
 | Language | Python 3.12+ | Main backend language |
 | API | FastAPI | HTTP endpoints |
 | AI Orchestration | LangGraph | Stateful workflow execution |
-| LLM Integration | LangChain | Integrations when useful |
+| LLM API | Google Gemini (`google-genai` SDK) | Classification, extraction and summary generation |
+| LLM Integration | LangChain | Only where it adds concrete value (not required) |
 | Validation | Pydantic | Schemas and data contracts |
 | Database | PostgreSQL | Application persistence |
 | ORM | SQLAlchemy | Database access |
@@ -95,9 +96,15 @@ Unknown document types must be classified as `unknown`, without forcing an incor
 
 ## 2.1. LLM Provider
 
-Use an LLM through an external API, initially choosing either OpenAI or Anthropic.
+Use an LLM through an external API. The initial provider is **Google Gemini**, chosen because its API has a free tier that fits development and demos.
 
-The provider integration should be isolated behind a small abstraction to facilitate future model replacement.
+The provider integration is isolated behind a small abstraction (`LLMProvider`) so the provider can be swapped with configuration only, with no code changes outside `ai/providers/`:
+
+- `LLM_PROVIDER` selects the implementation (`gemini` initially; others such as `openai` or `anthropic` can be added later).
+- `LLM_API_KEY` and `LLM_MODEL` hold the credentials and the model identifier.
+- The interface is structured-output oriented: `complete_structured(prompt, schema) -> (parsed_model, usage)`. It returns token usage so it can be stored in `model_usage`.
+- Transient provider failures (rate limit `429`, timeouts, `5xx`) are retried inside the provider with a short backoff, at most 2 times. If it still fails, the execution ends as `failed` with the error recorded. This technical retry is separate from `retry_extraction`, which is a business rule for invalid extraction results.
+- Automated tests use a `FakeLLMProvider`; they never call a real provider.
 
 Local model hosting is out of scope.
 
@@ -217,7 +224,9 @@ The document processing workflow will consist of the following nodes:
 ```mermaid
 flowchart TD
     A([START]) --> B[classify_document]
-    B --> C[extract_information]
+    B --> U{Category}
+    U -->|unknown| G
+    U -->|known category| C[extract_information]
     C --> D[validate_extraction]
 
     D --> E{Validation result}
@@ -230,8 +239,8 @@ flowchart TD
 
     H --> I{Human decision}
 
-    I -->|Corrections submitted| J[apply_human_corrections]
-    I -->|Rejected| K[mark as rejected]
+    I -->|approve, with optional corrections| J[apply_human_corrections]
+    I -->|reject| K[mark as rejected]
 
     J --> G
     G --> L([END])
@@ -251,11 +260,15 @@ Possible results:
 - `commercial_proposal`
 - `unknown`
 
+Routing is deterministic: an `unknown` document skips extraction and validation and goes straight to `finalize`. The execution ends as `completed` with `document_type = unknown`, a summary and no extracted fields. No human review is requested, because there is nothing to validate.
+
 ### extract_information
 
 Uses an LLM to extract structured information based on the identified document category.
 
 The extraction must follow predefined Pydantic schemas.
+
+For every extracted field the LLM must also return an **evidence**: the literal quote from the document and the page it came from. Evidence is stored in `evidence` in the graph state.
 
 ### validate_extraction
 
@@ -263,11 +276,12 @@ Performs deterministic validation.
 
 Examples:
 
+- Evidence quote does not appear (after whitespace/case normalization) in the cited page. The field is flagged as an issue instead of being trusted.
 - Required fields are missing.
 - Invalid dates.
 - Negative monetary values.
-- Invalid tax identification formats.
-- Inconsistent information.
+- Invalid tax identification: Brazilian CNPJ/CPF validated with their check digits.
+- Cross-field consistency: end date after start date, invoice total equal to the sum of its items (when items exist), proposal expiration date after the document date (not after today's date).
 
 ### retry_extraction
 
@@ -287,7 +301,9 @@ Applies the submitted corrections without allowing subsequent LLM extraction to 
 
 ### finalize
 
-Generates the final report and updates the execution status.
+Generates the final report, including a short summary written by the LLM from the already validated data (no extra classification or extraction call), and updates the execution status.
+
+A rejected review decision does not pass through `finalize`: the run ends with the execution marked as `rejected`.
 
 ## 4.3. Shared Graph State
 
@@ -296,7 +312,7 @@ Use `TypedDict` to represent the internal workflow state.
 ```python
 class DocumentState(TypedDict):
     document_id: str
-    document_text: str
+    document_pages: list[str]  # text per page; a TXT file is a single page
     document_type: str | None
 
     extracted_data: dict | None
@@ -344,7 +360,7 @@ When the system identifies an inconsistency:
 2. The current state is persisted.
 3. The frontend receives the review status.
 4. The user reviews the extracted information.
-5. The user submits corrections or rejects the result.
+5. The user approves the result (with optional corrections) or rejects it.
 6. The backend resumes the workflow using the existing checkpoint.
 
 Implementation:
@@ -362,6 +378,24 @@ The system must prevent subsequent LLM operations from silently replacing human-
 
 # 5. Backend Folder Structure
 
+## 5.1. Repository layout
+
+```text
+docflow-ai/
+├── backend/
+├── frontend/
+├── docs/
+├── samples/
+├── .gitignore
+└── README.md
+```
+
+## 5.2. Backend layout
+
+The backend is an application, not a library: the code lives in `backend/app/` and is run as `uvicorn app.main:app`. It is not packaged.
+
+The backend uses a layered structure.
+
 ```text
 backend/
 ├── app/
@@ -370,7 +404,8 @@ backend/
 │   │   │   ├── documents.py
 │   │   │   ├── executions.py
 │   │   │   └── health.py
-│   │   └── dependencies.py
+│   │   ├── dependencies.py
+│   │   └── middleware.py
 │   │
 │   ├── core/
 │   │   ├── config.py
@@ -386,61 +421,43 @@ backend/
 │   │       └── schemas.py
 │   │
 │   ├── services/
-│   │   ├── document_parser.py
-│   │   └── document_service.py
+│   │   ├── document_service.py
+│   │   └── document_parser.py
 │   │
 │   ├── ai/
 │   │   ├── graph.py
 │   │   ├── state.py
 │   │   ├── nodes/
-│   │   │   ├── classify.py
-│   │   │   ├── extract.py
-│   │   │   ├── validate.py
-│   │   │   ├── review.py
-│   │   │   └── finalize.py
 │   │   ├── prompts/
-│   │   │   ├── classification.py
-│   │   │   └── extraction.py
 │   │   └── providers/
-│   │       └── llm.py
 │   │
 │   ├── repositories/
-│   │   ├── document_repository.py
-│   │   └── execution_repository.py
-│   │
 │   ├── models/
-│   │   ├── document.py
-│   │   └── execution.py
-│   │
 │   ├── db/
-│   │   ├── session.py
-│   │   └── checkpoint.py
-│   │
 │   └── main.py
 │
 ├── tests/
 │   ├── unit/
-│   │   ├── test_classification.py
-│   │   ├── test_extraction.py
-│   │   └── test_validation.py
 │   ├── integration/
-│   │   ├── test_document_workflow.py
-│   │   └── test_human_review.py
 │   └── fixtures/
 │
 ├── alembic/
+├── storage/              # uploaded files (git-ignored)
 ├── pyproject.toml
+├── .python-version
 └── .env.example
 ```
 
-The project should maintain clear separation between:
+Responsibilities:
 
-- `ai/`: LLM integrations and workflow orchestration.
-- `domain/`: business rules and data contracts.
-- `services/`: application-level operations.
+- `api/`: HTTP endpoints only. No LLM prompts or workflow internals.
+- `core/`: configuration, logging and shared exceptions.
+- `domain/`: business rules and data contracts (schemas, enums, deterministic validators).
+- `services/`: application-level operations (document parsing, execution management).
+- `ai/`: LLM integrations and workflow orchestration (graph, state, nodes, prompts, providers).
 - `repositories/`: database access.
-- `api/`: HTTP endpoints.
 - `models/`: database entities.
+- `db/`: sessions and the LangGraph PostgreSQL checkpointer setup.
 
 Avoid excessive abstraction. Introduce additional layers only when they solve an actual problem.
 
@@ -448,24 +465,45 @@ Avoid excessive abstraction. Introduce additional layers only when they solve an
 
 # 6. Frontend Structure
 
+The frontend uses a modular structure.
+
 ```text
 frontend/
-├── src/
-│   ├── components/
-│   │   ├── documents/
-│   │   ├── executions/
-│   │   ├── review/
-│   │   └── ui/
-│   │
-│   ├── composables/
-│   ├── pages/
-│   ├── services/
-│   ├── types/
-│   ├── layouts/
-│   └── router/
-│
-├── package.json
-└── vite.config.ts
+└── src/
+    ├── app/
+    │   ├── router/
+    │   └── layouts/
+    │
+    ├── modules/
+    │   ├── documents/
+    │   │   ├── components/
+    │   │   ├── composables/
+    │   │   ├── services/
+    │   │   ├── types/
+    │   │   └── pages/
+    │   │
+    │   ├── executions/
+    │   │   ├── components/
+    │   │   ├── composables/
+    │   │   ├── services/
+    │   │   ├── types/
+    │   │   └── pages/
+    │   │
+    │   └── review/
+    │       ├── components/
+    │       ├── composables/
+    │       ├── services/
+    │       ├── types/
+    │       └── pages/
+    │
+    ├── shared/
+    │   ├── components/
+    │   ├── composables/
+    │   ├── utils/
+    │   └── types/
+    │
+    ├── assets/
+    └── main.ts
 ```
 
 Frontend responsibilities:
@@ -479,7 +517,7 @@ Frontend responsibilities:
 
 Use Vue 3 Composition API and TypeScript.
 
-The frontend must consume the backend REST API through a dedicated service layer.
+The frontend must consume the backend REST API through the `services/` layer of each module.
 
 ---
 
@@ -496,10 +534,21 @@ Two primary application entities are sufficient.
 | file_path | VARCHAR | Stored file location |
 | mime_type | VARCHAR | File content type |
 | document_type | VARCHAR | Identified category |
-| status | VARCHAR | Current status |
 | created_at | TIMESTAMP | Creation date |
 
 ## 7.2. Executions
+
+### Status lifecycle
+
+```text
+pending -> running -> awaiting_review -> running -> completed
+                  \-> completed                  \-> rejected
+                  \-> failed                     \-> failed
+```
+
+Valid statuses: `pending`, `running`, `awaiting_review`, `completed`, `rejected`, `failed`. Allowed transitions are enforced by a pure function in `domain/executions`; an illegal transition (for example reviewing a `completed` execution) raises an error.
+
+### Fields
 
 | Field | Type | Description |
 |---|---|---|
@@ -517,7 +566,11 @@ Two primary application entities are sufficient.
 
 A document can have multiple executions.
 
-LangGraph checkpoint data must be managed by the PostgreSQL checkpointer in its own tables.
+The document has no `status` column of its own. Its status is derived from its latest execution, so there are never two states that can diverge.
+
+`thread_id` equals the execution `id`, so a new execution of the same document starts a fresh graph.
+
+LangGraph checkpoint data must be managed by the PostgreSQL checkpointer in its own tables, in the same database. The checkpointer creates them with its idempotent `setup()` call in the FastAPI `lifespan`. Alembic manages only `documents` and `executions` and must ignore the checkpointer tables during autogenerate.
 
 Do not manually duplicate the entire graph state inside the application execution table.
 
@@ -540,8 +593,8 @@ Do not manually duplicate the entire graph state inside the application executio
 ## 8.2. Upload Flow
 
 1. User uploads a document.
-2. Backend validates file type and size.
-3. File is stored.
+2. Backend validates the file: maximum 10 MB, only PDF and plain text, checked by content (not only extension or declared MIME type). A PDF with no extractable text (scanned) is rejected immediately with `422`.
+3. File is stored on local disk under `backend/storage/uploads/<document_id>.<ext>`, using a server-generated name. The original filename is kept only in the database.
 4. Document record is created.
 5. Execution record is created.
 6. Workflow is scheduled.
@@ -580,15 +633,27 @@ Example:
 }
 ```
 
-The backend must validate the submitted corrections before resuming the graph.
+`decision` is either `approve` or `reject`:
+
+- `approve` accepts optional `corrections` (a map of field name to value).
+- `reject` accepts no corrections and ends the execution as `rejected`.
+
+The backend must validate the submitted corrections (category schema plus deterministic rules) before resuming the graph. If the corrections are still invalid, the API returns `422` and the graph is **not** resumed: the execution stays in `awaiting_review`.
 
 The frontend must never submit arbitrary internal LangGraph state.
 
 ## 8.5. Asynchronous Processing
 
+Concurrency and recovery rules:
+
+- Submitting a review moves the execution from `awaiting_review` to `running` with an atomic `UPDATE ... WHERE status = 'awaiting_review'`. Only the request that changes a row resumes the graph; a second concurrent or repeated submission receives `409 Conflict`.
+- On application startup, executions left in `running` or `pending` are marked `failed` with reason `interrupted`. They are not rescheduled. This only keeps the stored state honest; the limitation below stays documented.
+
 For the MVP, use FastAPI `BackgroundTasks`.
 
 The API should return immediately while the workflow executes in the background.
+
+The whole backend is asynchronous: FastAPI, SQLAlchemy 2 async (with `psycopg` v3) and `AsyncPostgresSaver`. The connection pool is created in the FastAPI `lifespan`. The background task opens its own database session; it never reuses the request session.
 
 Important limitation:
 
@@ -671,11 +736,20 @@ Testing must cover both deterministic application behavior and non-deterministic
 - Checkpoint resumption.
 - LLM provider failure.
 
-Use mocked LLM responses for deterministic automated tests.
+Use a `FakeLLMProvider` with canned responses for deterministic automated tests. Real provider calls are never made in automated tests.
+
+Unit tests need no database. Integration tests run against a real local PostgreSQL (the checkpointer cannot run on SQLite) and are marked `integration`, so they can be run separately (`pytest -m integration`).
 
 ## 10.3. AI Evaluation
 
-Create a small dataset of sample documents with expected outputs.
+Create a small dataset of 9 to 12 **synthetic** sample documents with expected outputs, stored in `samples/`. No real documents are used, for privacy.
+
+- Written in Brazilian Portuguese (code, field names and documentation stay in English).
+- `.txt` files plus PDFs generated by a script.
+- Coverage: 2 to 3 per category, at least 2 `unknown`, and at least 2 trap cases (for example a CNPJ with a wrong check digit, inconsistent dates).
+- Each sample has an `.expected.json` file.
+
+The evaluation is run manually with `uv run python -m app.evals`, which uses the real provider and writes a Markdown report with the metrics below. It never runs in CI, to avoid spending the free API quota.
 
 | Metric | Evaluation |
 |---|---|
@@ -692,24 +766,60 @@ Evidence verification, deterministic validation and evaluation against known exa
 
 ---
 
-# 11. Observability
+# 11. Observability and Logging
 
-The system should record:
+The goal is to make workflow execution observable and debugging possible without leaking document contents or secrets.
 
-- Execution ID.
-- Document ID.
-- Current workflow node.
-- Execution status.
-- LLM provider.
-- Model identifier.
-- Input and output token usage.
-- Processing duration.
-- Retry count.
-- Errors.
+## 11.1. Log format
 
-Avoid logging full document contents, API keys or sensitive extracted information.
+- Structured JSON, one object per line, written to stdout (12-factor). Implemented with the standard `logging` module plus a small JSON formatter in `core/logging.py`; no extra logging dependency.
+- Level configurable via `LOG_LEVEL`.
+- Timestamps are ISO 8601 in UTC.
 
-The goal is to make workflow execution observable and debugging possible.
+## 11.2. HTTP access log
+
+One `INFO` line per request, written by a pure ASGI middleware (`api/middleware.py`) after the response is sent:
+
+| Field | Description | Example |
+|---|---|---|
+| `timestamp` | Exact date and time, ISO 8601 (UTC) | `2026-12-20T18:04:00Z` |
+| `level` | Event severity | `INFO`, `ERROR` |
+| `request_id` | Unique request identifier | `f47ac10b-58cc-4372-a567-0e02b2c3d479` |
+| `method` | HTTP verb | `POST` |
+| `path` | Route path, without query string | `/api/documents` |
+| `status_code` | HTTP response code | `202`, `404`, `500` |
+| `duration_ms` | Total processing time in milliseconds | `42.5` |
+| `client_ip` | Origin IP address | `192.168.1.10` |
+
+Rules:
+
+- `request_id` is taken from the incoming `X-Request-ID` header when present and valid, otherwise generated (UUID4). It is always returned in the `X-Request-ID` response header.
+- `request_id` is stored in a `contextvar`, so every log line emitted during the request carries it, including logs from services and the graph.
+- `path` never includes the query string.
+- `client_ip` is `request.client.host`. Proxy headers (`X-Forwarded-For`) are only trusted if explicitly configured.
+- Level by outcome: `INFO` for 1xx-3xx, `WARNING` for 4xx, `ERROR` for 5xx and unhandled exceptions (with stack trace). `GET /api/health` is logged at `DEBUG` to avoid noise.
+
+## 11.3. Workflow log events
+
+Events emitted by the background workflow carry the `request_id` of the request that started it, plus:
+
+- `execution_id` and `document_id`.
+- `node`: current workflow node.
+- `status`: execution status.
+- `llm_provider` and `llm_model`.
+- `input_tokens` and `output_tokens`.
+- `duration_ms` per node and per execution.
+- `retry_count`.
+- Errors: error type and message, plus a stack trace at `ERROR`.
+
+## 11.4. What must never be logged
+
+- Document contents or extracted values.
+- Human corrections.
+- API keys, credentials, or database URLs with passwords.
+- Request or response bodies, uploaded file contents, query strings.
+
+Identifiers (IDs, node names, counts, field names) are enough to debug.
 
 ---
 
@@ -724,6 +834,7 @@ The repository should contain the following architecture decisions.
 | 003 | Pydantic for structured contracts and validation |
 | 004 | Human-in-the-loop for inconsistent information |
 | 005 | Separation between domain logic and AI infrastructure |
+| 006 | Provider-agnostic LLM abstraction, Gemini as the initial provider |
 
 Each ADR should explain:
 
@@ -743,7 +854,7 @@ Estimated completion: 5 days.
 
 - Create repository and folder structure.
 - Configure FastAPI.
-- Configure PostgreSQL.
+- Configure a local PostgreSQL database (Docker Compose may be added later).
 - Configure SQLAlchemy and Alembic.
 - Implement document upload.
 - Implement PDF/TXT text extraction.
@@ -753,7 +864,7 @@ Estimated completion: 5 days.
 
 ## Day 2 — LangGraph Workflow
 
-- Configure LLM provider.
+- Configure the LLM provider abstraction with Gemini as the first implementation.
 - Create Pydantic document schemas.
 - Implement document classification.
 - Implement structured information extraction.
@@ -795,7 +906,7 @@ Estimated completion: 5 days.
 - Prepare README.
 - Add screenshots.
 - Record short demonstration video.
-- Prepare deployment.
+- Prepare deployment (including a Docker Compose setup).
 
 **Deliverable:** portfolio-ready GitHub repository.
 
@@ -881,56 +992,3 @@ The final MVP must include:
 **Primary objective:** demonstrate practical AI Engineering, stateful workflow orchestration, backend architecture and full-stack integration in a compact portfolio project.
 
 The project should prioritize technical depth over feature quantity.
-docflow-ai/
-├── backend/
-│   ├── app/
-│   ├── tests/
-│   ├── pyproject.toml
-│   └── .python-version
-│
-├── docs/
-├── samples/
-├── .gitignore
-└── README.md
-
-
-backend will follow a modular strucuture
-
-like this
-
-frontend/
-└── src/
-    ├── app/
-    │   ├── router/
-    │   └── layouts/
-    │
-    ├── modules/
-    │   ├── documents/
-    │   │   ├── components/
-    │   │   ├── composables/
-    │   │   ├── services/
-    │   │   ├── types/
-    │   │   └── pages/
-    │   │
-    │   ├── executions/
-    │   │   ├── components/
-    │   │   ├── composables/
-    │   │   ├── services/
-    │   │   ├── types/
-    │   │   └── pages/
-    │   │
-    │   └── review/
-    │       ├── components/
-    │       ├── composables/
-    │       ├── services/
-    │       ├── types/
-    │       └── pages/
-    │
-    ├── shared/
-    │   ├── components/
-    │   ├── composables/
-    │   ├── utils/
-    │   └── types/
-    │
-    ├── assets/
-    └── main.ts

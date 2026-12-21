@@ -1,0 +1,64 @@
+import io
+from dataclasses import dataclass
+
+from pypdf import PdfReader
+from pypdf.errors import PyPdfError
+
+PDF_MAGIC = b"%PDF-"
+
+
+class InvalidDocumentError(Exception):
+    """The uploaded file cannot be processed. ``status_code`` is the HTTP status to answer with."""
+
+    def __init__(self, message: str, status_code: int = 422) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+@dataclass(frozen=True)
+class ParsedDocument:
+    mime_type: str
+    extension: str
+    pages: list[str]
+
+
+def file_too_large(max_bytes: int) -> InvalidDocumentError:
+    return InvalidDocumentError(
+        f"File exceeds the maximum size of {max_bytes // (1024 * 1024)} MB", 413
+    )
+
+
+def parse_document(data: bytes, *, max_bytes: int) -> ParsedDocument:
+    """Validate an upload by its content and extract its text per page (TXT is one page)."""
+    if len(data) > max_bytes:
+        raise file_too_large(max_bytes)
+    if data.lstrip()[:5] == PDF_MAGIC:
+        return _parse_pdf(data)
+    return _parse_txt(data)
+
+
+def _parse_pdf(data: bytes) -> ParsedDocument:
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        pages = [(page.extract_text() or "").strip() for page in reader.pages]
+    except (PyPdfError, ValueError, OSError, KeyError) as exc:
+        raise InvalidDocumentError("The PDF could not be read") from exc
+    if not any(pages):
+        raise InvalidDocumentError(
+            "The PDF has no extractable text (scanned PDFs are not supported)"
+        )
+    return ParsedDocument(mime_type="application/pdf", extension="pdf", pages=pages)
+
+
+def _parse_txt(data: bytes) -> ParsedDocument:
+    unsupported = InvalidDocumentError("Only PDF and plain text (TXT) files are supported")
+    if b"\x00" in data:
+        raise unsupported
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise unsupported from exc
+    if not text.strip():
+        raise InvalidDocumentError("The file has no text content")
+    return ParsedDocument(mime_type="text/plain", extension="txt", pages=[text])

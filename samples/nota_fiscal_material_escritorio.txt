@@ -1,0 +1,13 @@
+NOTA FISCAL DE VENDA Nº 8812
+
+Emitente: Papelaria Central Comércio Ltda.
+CNPJ: 11.223.344/0001-86
+Destinatário: Maria Aparecida Souza - CPF 123.456.789-09
+Data de emissão: 03/07/2024
+
+ITENS
+Resma de papel A4 (10 un.): R$ 420,00
+Caixa de canetas (5 un.): R$ 75,00
+Pasta suspensa (20 un.): R$ 95,00
+
+TOTAL DA NOTA: R$ 590,00

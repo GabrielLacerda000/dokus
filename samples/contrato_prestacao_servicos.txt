@@ -1,0 +1,22 @@
+CONTRATO DE PRESTAÇÃO DE SERVIÇOS DE DESENVOLVIMENTO DE SOFTWARE
+
+Pelo presente instrumento particular, as partes:
+
+CONTRATANTE: Horizonte Logística Ltda., inscrita no CNPJ sob o nº 12.345.678/0001-95,
+com sede na Rua das Acácias, 120, Curitiba/PR.
+
+CONTRATADA: Pixel Forge Tecnologia S.A., inscrita no CNPJ sob o nº 98.765.432/0001-98,
+com sede na Av. Paulista, 900, São Paulo/SP.
+
+CLÁUSULA 1ª - DO OBJETO
+O presente contrato tem por objeto o desenvolvimento e a manutenção de um sistema de
+rastreamento de entregas para a CONTRATANTE.
+
+CLÁUSULA 2ª - DO VALOR
+Pela execução dos serviços, a CONTRATANTE pagará à CONTRATADA o valor total de
+R$ 48.000,00 (quarenta e oito mil reais), em 12 parcelas mensais de R$ 4.000,00.
+
+CLÁUSULA 3ª - DO PRAZO
+O contrato terá vigência de 12 meses, com início em 01/03/2024 e término em 28/02/2025.
+
+Curitiba, 26 de fevereiro de 2024.

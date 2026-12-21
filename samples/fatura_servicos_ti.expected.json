@@ -1,0 +1,21 @@
+{
+  "category": "invoice",
+  "fields": {
+    "issuer": "Nuvem Azul Informática Ltda.",
+    "recipient": "Clínica Bem Viver Ltda.",
+    "issuer_tax_id": "24.681.357/0001-40",
+    "total_amount": "2350.50",
+    "issue_date": "2024-04-15",
+    "items": [
+      {
+        "amount": "1200.00"
+      },
+      {
+        "amount": "800.00"
+      },
+      {
+        "amount": "350.50"
+      }
+    ]
+  }
+}
