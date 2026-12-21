@@ -29,10 +29,16 @@ class GeminiProvider:
         api_key: str | None = None,
         *,
         client: Any = None,
+        timeout_seconds: float | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._model = model
-        self._client = client if client is not None else genai.Client(api_key=api_key)
+        if client is None:
+            http_options = (
+                types.HttpOptions(timeout=int(timeout_seconds * 1000)) if timeout_seconds else None
+            )
+            client = genai.Client(api_key=api_key, http_options=http_options)
+        self._client = client
         self._sleep = sleep
 
     def generate_structured[T: BaseModel](
