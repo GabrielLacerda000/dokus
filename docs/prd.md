@@ -1,4 +1,4 @@
-# DocFlow AI — Technical Specification
+# Dokus — Technical Specification
 
 > **Document Intelligence Workflow**
 >
@@ -6,7 +6,7 @@
 
 | Information | Value |
 |---|---|
-| Project | DocFlow AI |
+| Project | Dokus |
 | Type | AI Engineering Portfolio |
 | Estimated development | 3–5 days |
 | Backend | Python + FastAPI |
@@ -20,7 +20,7 @@
 
 ## 1.1. Purpose
 
-DocFlow AI is an intelligent document processing application capable of receiving documents, understanding their content, extracting structured information, validating results and requesting human intervention when inconsistencies are detected.
+Dokus is an intelligent document processing application capable of receiving documents, understanding their content, extracting structured information, validating results and requesting human intervention when inconsistencies are detected.
 
 The primary objective is to demonstrate practical AI Engineering concepts, software architecture decisions and backend development skills.
 
@@ -34,7 +34,7 @@ This process is repetitive, time-consuming and susceptible to human error.
 
 ## 1.3. Solution
 
-DocFlow AI automates document processing through a controlled workflow powered by LangGraph.
+Dokus automates document processing through a controlled workflow powered by LangGraph.
 
 The user uploads a document and receives:
 
@@ -175,7 +175,7 @@ Technology: LangGraph.
 ## 3.4. Architecture Diagram
 
 ```text
-                 DOCFLOW AI
+                 DOKUS
                      |
           +----------+----------+
           |                     |
@@ -381,7 +381,7 @@ The system must prevent subsequent LLM operations from silently replacing human-
 ## 5.1. Repository layout
 
 ```text
-docflow-ai/
+dokus/
 ├── backend/
 ├── frontend/
 ├── docs/
@@ -916,7 +916,7 @@ Estimated completion: 5 days.
 
 Repository name:
 
-`docflow-ai`
+`dokus`
 
 Suggested description:
 

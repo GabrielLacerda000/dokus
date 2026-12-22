@@ -48,7 +48,7 @@ def test_report_lists_every_metric_and_each_document():
         generated_at=datetime(2026, 1, 2, 3, 4, tzinfo=UTC),
     )
 
-    assert report.startswith("# DocFlow AI evaluation report")
+    assert report.startswith("# Dokus evaluation report")
     assert "gemini-test" in report
     assert "2026-01-02" in report
     assert "| Classification accuracy | 50.0% (1/2) |" in report

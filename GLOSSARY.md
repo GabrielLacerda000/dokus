@@ -1,4 +1,4 @@
-# DocFlow AI
+# Dokus
 
 A document-intelligence app: a user submits a document, the system works out what it is, pulls structured data out of it, checks that data, and asks a person to step in when the data can't be trusted.
 

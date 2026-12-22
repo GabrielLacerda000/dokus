@@ -1,4 +1,4 @@
-# DocFlow AI
+# Dokus
 
 A stateful document-intelligence backend built with Python, FastAPI and LangGraph. A user uploads a PDF (selectable text) or a TXT file. A workflow classifies it, extracts structured data with an LLM, validates that data with deterministic code, and pauses for a human Review when validation cannot be resolved.
 
@@ -24,7 +24,7 @@ Domain terms (Document, Execution, Extraction, Evidence, Issue, Review, Decision
 
 ## Overview
 
-Reading contracts, invoices and proposals by hand is slow, and trusting an LLM blindly is risky. DocFlow AI uses the LLM only where it is useful (classifying, extracting, summarising) and puts deterministic checks around it: CNPJ/CPF check digits, date order, totals that must add up, and a check that every populated field has a quote that really appears on the cited page. When a result still has Issues after one retry, the Execution stops and waits for a person to approve (optionally with Corrections) or reject.
+Reading contracts, invoices and proposals by hand is slow, and trusting an LLM blindly is risky. Dokus uses the LLM only where it is useful (classifying, extracting, summarising) and puts deterministic checks around it: CNPJ/CPF check digits, date order, totals that must add up, and a check that every populated field has a quote that really appears on the cited page. When a result still has Issues after one retry, the Execution stops and waits for a person to approve (optionally with Corrections) or reject.
 
 Sample documents are Brazilian Portuguese; code, field names and documentation are English.
 
@@ -155,8 +155,8 @@ uv sync
 Any PostgreSQL database works. For example:
 
 ```bash
-createdb docflow
-# or: psql -U postgres -c "CREATE DATABASE docflow;"
+createdb dokus
+# or: psql -U postgres -c "CREATE DATABASE dokus;"
 ```
 
 ### 3. Configure `.env`
@@ -168,7 +168,7 @@ cp .env.example .env     # inside backend/
 `.env.example` lists every variable with placeholders. Set `DATABASE_URL` to your database and fill in `LLM_API_KEY`; the other values can stay as they are:
 
 ```dotenv
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/docflow
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/dokus
 DATABASE_SCHEMA=
 STORAGE_DIR=storage
 MAX_UPLOAD_BYTES=10485760
@@ -227,7 +227,7 @@ All routes are under `/api`. Errors use FastAPI's `{"detail": ...}` body. Identi
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `POST` | `/api/documents` | Upload a Document and start an Execution (`202`) |
-| `GET` | `/api/documents` | List Documents |
+| `GET` | `/api/documents` | List Documents, newest first, paginated |
 | `GET` | `/api/documents/{id}` | Get one Document |
 | `POST` | `/api/documents/{id}/executions` | Reprocess a Document: start a new Execution of the stored file (`202`) |
 | `GET` | `/api/executions/{id}` | Execution status and Issues |
@@ -266,7 +266,20 @@ Rejected uploads, all with `{"detail": "<message>"}`:
 
 ### `GET /api/documents` and `GET /api/documents/{id}`
 
-Same shape as the upload response. `status` and `execution_id` always come from the latest Execution, and `document_type` is filled once classification finishes. `GET /api/documents/{id}` returns `404` (`"Document not found"`) for an unknown id.
+A Document has the same shape as the upload response. `status` and `execution_id` always come from the latest Execution, and `document_type` is filled once classification finishes. `GET /api/documents/{id}` returns `404` (`"Document not found"`) for an unknown id.
+
+`GET /api/documents` returns one page, newest first:
+
+```json
+{ "items": [], "next_cursor": null }
+```
+
+| Query parameter | Description |
+|---|---|
+| `limit` | Page size, 1 to 200 (default 50). |
+| `cursor` | The `next_cursor` of the previous page. `next_cursor` is `null` on the last page. |
+
+An out-of-range `limit` or a malformed `cursor` returns `422`.
 
 ### `POST /api/documents/{id}/executions`
 

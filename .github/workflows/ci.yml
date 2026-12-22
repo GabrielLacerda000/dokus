@@ -23,18 +23,18 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_USER: docflow
-          POSTGRES_PASSWORD: docflow
-          POSTGRES_DB: docflow
+          POSTGRES_USER: dokus
+          POSTGRES_PASSWORD: dokus
+          POSTGRES_DB: dokus
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U docflow"
+          --health-cmd "pg_isready -U dokus"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgresql://docflow:docflow@localhost:5432/docflow
+      DATABASE_URL: postgresql://dokus:dokus@localhost:5432/dokus
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

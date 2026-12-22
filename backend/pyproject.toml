@@ -1,7 +1,7 @@
 [project]
-name = "docflow-backend"
+name = "dokus-backend"
 version = "0.1.0"
-description = "DocFlow AI backend API"
+description = "Dokus backend API"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
