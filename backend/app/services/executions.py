@@ -3,7 +3,6 @@ import logging
 import time
 import traceback
 import uuid
-from pathlib import Path
 from typing import Any
 
 from langgraph.types import Command
@@ -22,6 +21,7 @@ from app.domain.executions.schemas import Decision, ExecutionStatus
 from app.models import Document, Execution
 from app.repositories.executions import ExecutionRepository
 from app.services.document_parsing import parse_document
+from app.services.storage import FileStorage
 
 logger = logging.getLogger("app.workflow")
 
@@ -219,7 +219,8 @@ async def run_execution(
         retry_count = 0
         try:
             llm = provider or build_llm_provider(settings)
-            data = await asyncio.to_thread(Path(document.file_path).read_bytes)
+            storage = FileStorage(settings.storage_dir)
+            data = await asyncio.to_thread(storage.read, document.file_path)
             pages = (
                 await asyncio.to_thread(
                     parse_document,

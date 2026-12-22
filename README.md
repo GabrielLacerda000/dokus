@@ -193,7 +193,7 @@ This creates the `documents` and `executions` tables. The LangGraph checkpoint t
 uv run uvicorn app.main:app --reload --loop app.loop:selector_loop_factory
 ```
 
-The API is served at `http://127.0.0.1:8000`, interactive docs at `/docs`, and a health check at `GET /api/health`. Uploaded files are stored under `backend/storage/uploads/` (git-ignored). Run commands from `backend/`, since `.env` and the storage directory are resolved relative to it.
+The API is served at `http://127.0.0.1:8000`, interactive docs at `/docs`, and a health check at `GET /api/health`. Uploaded files are stored under `backend/storage/uploads/` (git-ignored). Run commands from `backend/`, since `.env` is resolved relative to the working directory. The database keeps only the file name, so the storage directory can be moved together with `STORAGE_DIR`.
 
 Try it:
 
@@ -214,7 +214,7 @@ These come from `Settings` in `backend/app/core/config.py`. Names are case-insen
 | `LLM_API_KEY` | none | Provider API key. Required by the `gemini` provider when an Execution runs. |
 | `LLM_MODEL` | `gemini-2.5-flash` | Model name. |
 | `LOG_LEVEL` | `INFO` | Log level for the JSON logs on stdout. |
-| `STORAGE_DIR` | `storage` | Directory for uploaded files (`<STORAGE_DIR>/uploads/`), relative to the working directory. |
+| `STORAGE_DIR` | `storage` | Directory for uploaded files (`<STORAGE_DIR>/uploads/`), a relative path is resolved against `backend/`. |
 | `MAX_UPLOAD_BYTES` | `10485760` (10 MB) | Maximum accepted upload size. |
 | `DATABASE_SCHEMA` | none | Optional PostgreSQL schema pinned through `search_path`. Used by the integration tests to isolate runs; leave unset otherwise. |
 
