@@ -201,7 +201,7 @@ Try it:
 curl -F "file=@../samples/fatura_servicos_ti.pdf" http://127.0.0.1:8000/api/documents
 ```
 
-On Windows the app switches to the selector event loop on import, because `psycopg` async mode does not work with the default one.
+On Windows, `psycopg` async mode does not work with the default event loop, which is what the `--loop` flag replaces. Without the flag (and without `--reload`), the app refuses to start and prints the command to use.
 
 ## Environment variables
 
