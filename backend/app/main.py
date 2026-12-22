@@ -47,7 +47,7 @@ def create_app() -> FastAPI:
         finally:
             await engine.dispose()
 
-    app = FastAPI(title="DocFlow AI", lifespan=lifespan)
+    app = FastAPI(title="Dokus", lifespan=lifespan)
     app.add_middleware(RequestContextMiddleware)
     app.include_router(health.router, prefix="/api")
     app.include_router(documents.router, prefix="/api")

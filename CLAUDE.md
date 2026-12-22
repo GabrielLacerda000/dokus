@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-The repo (DocFlow AI, in `docs/prd.md`) is at the very beginning. The backend skeleton (`backend/app/`: health endpoint, request_id middleware, JSON access log) exists; there is no frontend yet. `docs/prd.md` is the source of truth for scope and design. Read it before building anything, and treat it as a plan rather than a description of existing code. `samples/` is empty and presumably holds test documents.
+The repo (Dokus, in `docs/prd.md`) is at the very beginning. The backend skeleton (`backend/app/`: health endpoint, request_id middleware, JSON access log) exists; there is no frontend yet. `docs/prd.md` is the source of truth for scope and design. Read it before building anything, and treat it as a plan rather than a description of existing code. `samples/` is empty and presumably holds test documents.
 
-DocFlow AI is a portfolio-scale document-intelligence app. A user uploads a PDF (selectable text) or TXT file. A LangGraph workflow classifies it as `contract`, `invoice`, `commercial_proposal` or `unknown`. It then extracts structured data, validates it deterministically, and pauses for human review when validation can't be resolved. OCR, scanned PDFs, DOCX and images are out of scope.
+Dokus is a portfolio-scale document-intelligence app. A user uploads a PDF (selectable text) or TXT file. A LangGraph workflow classifies it as `contract`, `invoice`, `commercial_proposal` or `unknown`. It then extracts structured data, validates it deterministically, and pauses for human review when validation can't be resolved. OCR, scanned PDFs, DOCX and images are out of scope.
 
 ## Commands
 

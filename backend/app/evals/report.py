@@ -19,7 +19,7 @@ def render_report(
 ) -> str:
     total_tokens = metrics.input_tokens + metrics.output_tokens
     lines = [
-        "# DocFlow AI evaluation report",
+        "# Dokus evaluation report",
         "",
         f"- Generated: {generated_at:%Y-%m-%d %H:%M} UTC",
         f"- Model: {model}",
