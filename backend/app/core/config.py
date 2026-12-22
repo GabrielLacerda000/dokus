@@ -1,8 +1,9 @@
 from pathlib import Path
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+BACKEND_DIR = Path(__file__).resolve().parents[2]
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_DOCUMENT_CHARS = 200_000
 MAX_CONCURRENT_EXECUTIONS = 4
@@ -18,7 +19,8 @@ class Settings(BaseSettings):
     database_url: str | None = None
     # Optional PostgreSQL schema pinned through ``search_path`` (used to isolate test runs).
     database_schema: str | None = None
-    storage_dir: Path = Path("storage")
+    # A relative value is resolved against ``backend/``, never the working directory.
+    storage_dir: Path = Field(Path("storage"), validate_default=True)
     max_upload_bytes: int = MAX_UPLOAD_BYTES
     # Text sent to the LLM (per classification and extraction call); longer documents are refused.
     max_document_chars: int = MAX_DOCUMENT_CHARS
@@ -33,6 +35,11 @@ class Settings(BaseSettings):
     llm_model: str = "gemini-2.5-flash"
     # HTTP timeout for a single LLM request (bounds the worker thread it occupies).
     llm_timeout_seconds: float = LLM_TIMEOUT_SECONDS
+
+    @field_validator("storage_dir")
+    @classmethod
+    def _anchor_storage_dir(cls, value: Path) -> Path:
+        return BACKEND_DIR / value  # an absolute value is kept as it is
 
     @field_validator("database_url")
     @classmethod

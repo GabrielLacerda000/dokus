@@ -1,7 +1,6 @@
 import asyncio
 import uuid
 from datetime import datetime
-from pathlib import Path
 
 from app.core.config import Settings
 from app.domain.executions.schemas import ExecutionStatus
@@ -40,18 +39,18 @@ class DocumentService:
             parse_document, data, max_bytes=self._max_bytes, max_chars=self._max_chars
         )
         document_id = uuid.uuid4()
-        path = await asyncio.to_thread(self._storage.save, document_id, parsed.extension, data)
+        name = await asyncio.to_thread(self._storage.save, document_id, parsed.extension, data)
         document = Document(
             id=document_id,
             filename=filename,
-            file_path=str(path),
+            file_path=name,
             mime_type=parsed.mime_type,
         )
         execution = _new_execution(document_id)
         try:
             await self._repository.add(document, execution)
         except Exception:
-            await asyncio.to_thread(Path(path).unlink, missing_ok=True)
+            await asyncio.to_thread(self._storage.delete, name)
             raise
         return DocumentWithStatus(document, execution.id, execution.status)
 
