@@ -1,5 +1,6 @@
 import asyncio
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 from app.core.config import Settings
@@ -65,8 +66,12 @@ class DocumentService:
         await self._repository.add_execution(execution)
         return execution
 
-    async def list(self) -> list[DocumentWithStatus]:
-        return await self._repository.list()
+    async def list(
+        self, *, limit: int, after: tuple[datetime, uuid.UUID] | None = None
+    ) -> tuple[list[DocumentWithStatus], bool]:
+        """One page of Documents and whether more follow."""
+        rows = await self._repository.list(limit=limit + 1, after=after)
+        return rows[:limit], len(rows) > limit
 
     async def get(self, document_id: uuid.UUID) -> DocumentWithStatus | None:
         return await self._repository.get(document_id)

@@ -1,16 +1,20 @@
+import base64
 import uuid
+from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
 
 from app.api.deps import get_document_service, get_scheduler
 from app.api.scheduling import WorkflowScheduler
-from app.api.schemas import DocumentRead, ExecutionRead
+from app.api.schemas import DocumentPage, DocumentRead, ExecutionRead
 from app.repositories.documents import ActiveExecutionError
 from app.services.document_parsing import InvalidDocumentError, file_too_large
 from app.services.documents import DocumentService
 
 READ_CHUNK_BYTES = 64 * 1024
+DEFAULT_PAGE_SIZE = 50
+MAX_PAGE_SIZE = 200
 
 
 async def read_limited(file: UploadFile, max_bytes: int) -> bytes:
@@ -42,9 +46,29 @@ async def upload_document(file: UploadFile, service: Service, scheduler: Schedul
     return DocumentRead.from_row(row)
 
 
+def _encode_cursor(row: DocumentRead) -> str:
+    raw = f"{row.created_at.isoformat()}|{row.id}"
+    return base64.urlsafe_b64encode(raw.encode()).decode()
+
+
+def _decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
+    try:
+        created_at, document_id = base64.urlsafe_b64decode(cursor.encode()).decode().split("|")
+        return datetime.fromisoformat(created_at), uuid.UUID(document_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid cursor") from exc
+
+
 @router.get("")
-async def list_documents(service: Service) -> list[DocumentRead]:
-    return [DocumentRead.from_row(row) for row in await service.list()]
+async def list_documents(
+    service: Service,
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
+    cursor: str | None = None,
+) -> DocumentPage:
+    after = _decode_cursor(cursor) if cursor else None
+    rows, has_more = await service.list(limit=limit, after=after)
+    items = [DocumentRead.from_row(row) for row in rows]
+    return DocumentPage(items=items, next_cursor=_encode_cursor(items[-1]) if has_more else None)
 
 
 @router.get("/{document_id}")

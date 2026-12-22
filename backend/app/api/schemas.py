@@ -9,6 +9,11 @@ from app.models import Execution
 from app.repositories.documents import DocumentWithStatus
 
 
+class DocumentPage(BaseModel):
+    items: list["DocumentRead"]
+    next_cursor: str | None
+
+
 class DocumentRead(BaseModel):
     id: uuid.UUID
     filename: str
