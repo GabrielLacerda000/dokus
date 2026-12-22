@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from pathlib import Path
 
@@ -33,9 +34,12 @@ class DocumentService:
         return self._max_bytes
 
     async def upload(self, filename: str, data: bytes) -> DocumentWithStatus:
-        parsed = parse_document(data, max_bytes=self._max_bytes, max_chars=self._max_chars)
+        # pypdf and disk IO are synchronous: keep them off the event loop.
+        parsed = await asyncio.to_thread(
+            parse_document, data, max_bytes=self._max_bytes, max_chars=self._max_chars
+        )
         document_id = uuid.uuid4()
-        path = self._storage.save(document_id, parsed.extension, data)
+        path = await asyncio.to_thread(self._storage.save, document_id, parsed.extension, data)
         document = Document(
             id=document_id,
             filename=filename,
@@ -46,7 +50,7 @@ class DocumentService:
         try:
             await self._repository.add(document, execution)
         except Exception:
-            Path(path).unlink(missing_ok=True)
+            await asyncio.to_thread(Path(path).unlink, missing_ok=True)
             raise
         return DocumentWithStatus(document, execution.id, execution.status)
 
