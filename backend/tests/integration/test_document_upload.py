@@ -58,7 +58,7 @@ async def test_a_scanned_pdf_is_rejected_with_422(client):
 
     assert response.status_code == 422
     assert "scanned" in response.json()["detail"]
-    assert (await client.get("/api/documents")).json() == []
+    assert (await client.get("/api/documents")).json()["items"] == []
 
 
 async def test_a_file_over_10_mb_is_rejected(client):
@@ -122,7 +122,7 @@ async def test_documents_can_be_listed_and_fetched(client):
         await client.post("/api/documents", files={"file": ("b.txt", b"two", "text/plain")})
     ).json()
 
-    listed = (await client.get("/api/documents")).json()
+    listed = (await client.get("/api/documents")).json()["items"]
     assert [d["filename"] for d in listed] == ["b.txt", "a.txt"]
 
     detail = (await client.get(f"/api/documents/{first['id']}")).json()
@@ -147,7 +147,7 @@ async def test_document_status_derives_from_its_latest_execution(client):
 
     assert detail["status"] == "completed"
     assert detail["execution_id"] != uploaded["execution_id"]
-    assert (await client.get("/api/documents")).json()[0]["status"] == "completed"
+    assert (await client.get("/api/documents")).json()["items"][0]["status"] == "completed"
 
 
 async def test_an_oversized_upload_is_aborted_without_reading_the_whole_body(client, monkeypatch):
@@ -170,7 +170,7 @@ async def test_an_oversized_upload_is_aborted_without_reading_the_whole_body(cli
 
     assert response.status_code == 413
     assert bytes_read < len(body)  # stopped shortly after the limit
-    assert (await client.get("/api/documents")).json() == []
+    assert (await client.get("/api/documents")).json()["items"] == []
 
 
 async def test_a_document_with_too_much_text_is_refused_before_any_llm_call(client):
@@ -182,4 +182,45 @@ async def test_a_document_with_too_much_text_is_refused_before_any_llm_call(clie
 
     assert response.status_code == 413
     assert "100" in response.json()["detail"]
-    assert (await client.get("/api/documents")).json() == []
+    assert (await client.get("/api/documents")).json()["items"] == []
+
+
+async def test_listing_is_paginated_with_a_cursor(client):
+    for name in ("a.txt", "b.txt", "c.txt"):
+        await client.post("/api/documents", files={"file": (name, b"x", "text/plain")})
+
+    first = (await client.get("/api/documents", params={"limit": 2})).json()
+    assert [d["filename"] for d in first["items"]] == ["c.txt", "b.txt"]
+    assert first["next_cursor"]
+
+    second = (
+        await client.get("/api/documents", params={"limit": 2, "cursor": first["next_cursor"]})
+    ).json()
+    assert [d["filename"] for d in second["items"]] == ["a.txt"]
+    assert second["next_cursor"] is None
+
+
+async def test_listing_rejects_bad_limit_and_cursor(client):
+    assert (await client.get("/api/documents", params={"limit": 0})).status_code == 422
+    assert (await client.get("/api/documents", params={"limit": 1000})).status_code == 422
+    assert (await client.get("/api/documents", params={"cursor": "nonsense"})).status_code == 422
+
+
+async def test_the_database_rejects_an_invalid_execution_status(client):
+    from sqlalchemy.exc import IntegrityError
+
+    document = (
+        await client.post("/api/documents", files={"file": ("a.txt", b"x", "text/plain")})
+    ).json()
+
+    with pytest.raises(IntegrityError, match="ck_executions_status"):
+        await add_execution(client, document["id"], "bogus")
+
+
+def test_status_check_matches_the_enum():
+    from app.domain.executions.schemas import ExecutionStatus
+    from app.models.document import STATUSES_CHECK_SQL
+
+    assert {s.value for s in ExecutionStatus} == set(
+        part.strip(" ')") for part in STATUSES_CHECK_SQL.split("(")[1].split(",")
+    )

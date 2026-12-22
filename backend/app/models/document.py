@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, func, text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -9,6 +9,10 @@ from app.db.base import Base
 
 ONE_ACTIVE_EXECUTION_INDEX = "uq_executions_one_active_per_document"
 ACTIVE_STATUSES_SQL = "status IN ('pending', 'running', 'awaiting_review')"
+# Keep in sync with ExecutionStatus (a test checks it).
+STATUSES_CHECK_SQL = (
+    "status IN ('pending', 'running', 'awaiting_review', 'completed', 'rejected', 'failed')"
+)
 
 
 class Document(Base):
@@ -27,6 +31,7 @@ class Document(Base):
 class Execution(Base):
     __tablename__ = "executions"
     __table_args__ = (
+        CheckConstraint(STATUSES_CHECK_SQL, name="ck_executions_status"),
         # A Document has at most one unfinished Execution (also bounds LLM cost per Document).
         Index(
             ONE_ACTIVE_EXECUTION_INDEX,
@@ -41,7 +46,7 @@ class Execution(Base):
         ForeignKey("documents.id", ondelete="CASCADE"), index=True
     )
     thread_id: Mapped[str] = mapped_column(String(64), unique=True)
-    status: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(32), index=True)
     extracted_data: Mapped[dict | None] = mapped_column(JSONB)
     validation_errors: Mapped[list | None] = mapped_column(JSONB)
     review_data: Mapped[dict | None] = mapped_column(JSONB)

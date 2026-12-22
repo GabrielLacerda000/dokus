@@ -1,7 +1,8 @@
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -53,9 +54,21 @@ class DocumentRepository:
                 raise ActiveExecutionError from exc
             raise
 
-    async def list(self) -> list[DocumentWithStatus]:
+    async def list(
+        self, *, limit: int, after: tuple[datetime, uuid.UUID] | None = None
+    ) -> list[DocumentWithStatus]:
+        """Newest first (``id`` breaks ties); ``after`` is (created_at, id) of the last row seen."""
+        query = _with_latest_execution()
+        if after is not None:
+            created_at, document_id = after
+            query = query.where(
+                or_(
+                    Document.created_at < created_at,
+                    and_(Document.created_at == created_at, Document.id > document_id),
+                )
+            )
         result = await self._session.execute(
-            _with_latest_execution().order_by(Document.created_at.desc(), Document.id)
+            query.order_by(Document.created_at.desc(), Document.id).limit(limit)
         )
         return [DocumentWithStatus(d, e.id, e.status) for d, e in result.all()]
 
