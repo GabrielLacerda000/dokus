@@ -448,7 +448,7 @@ Short records of the choices that are hard to reverse or surprising:
 - A durable job queue and a dedicated worker, so unfinished runs survive restarts and can be rescheduled.
 - Docker Compose for the API and PostgreSQL.
 - More LLM providers behind `LLMProvider`.
-- A Vue 3 + TypeScript frontend: dashboard, upload, results with Evidence, and the review screen.
+- A Nuxt 4 + TypeScript frontend: dashboard, upload, results with Evidence, and the review screen.
 - Showing the full extraction to the reviewer while an Execution is `awaiting_review`.
 - Server-side validation of `LLM_PROVIDER` and `LLM_API_KEY` at startup.
 

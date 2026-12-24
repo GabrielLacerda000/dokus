@@ -2,7 +2,7 @@
 
 > **Document Intelligence Workflow**
 >
-> A stateful document processing system built with Python, LangGraph, FastAPI and Vue 3.
+> A stateful document processing system built with Python, LangGraph, FastAPI and Nuxt.
 
 | Information | Value |
 |---|---|
@@ -11,7 +11,7 @@
 | Estimated development | 3–5 days |
 | Backend | Python + FastAPI |
 | AI orchestration | LangGraph |
-| Frontend | Vue 3 + TypeScript |
+| Frontend | Nuxt 4 (Vue 3) + TypeScript |
 | Database | PostgreSQL |
 
 ---
@@ -89,8 +89,8 @@ Unknown document types must be classified as `unknown`, without forcing an incor
 | ORM | SQLAlchemy | Database access |
 | Migrations | Alembic | Database schema management |
 | Checkpointing | LangGraph PostgreSQL Checkpointer | Workflow persistence |
-| Frontend | Vue 3 + TypeScript | User interface |
-| Build Tool | Vite | Frontend development |
+| Frontend | Nuxt 4 (Vue 3) + TypeScript | User interface |
+| Build Tool | Vite (bundled with Nuxt) | Frontend development |
 | Backend Tests | Pytest | Automated testing |
 | Frontend Tests | Vitest | Component testing |
 
@@ -180,7 +180,7 @@ Technology: LangGraph.
           +----------+----------+
           |                     |
        FRONTEND              BACKEND
-       Vue 3                  FastAPI
+       Nuxt                   FastAPI
           |                     |
           | HTTP/REST           |
           +-------------------->|
@@ -465,46 +465,29 @@ Avoid excessive abstraction. Introduce additional layers only when they solve an
 
 # 6. Frontend Structure
 
-The frontend uses a modular structure.
+The frontend is a Nuxt 4 application rendered on the client only (`ssr: false`). It is an internal tool with no SEO requirement, so server-side rendering would only add a second server to run.
+
+It follows the standard Nuxt directory structure. Components are grouped by subject in subfolders.
 
 ```text
 frontend/
-└── src/
-    ├── app/
-    │   ├── router/
-    │   └── layouts/
-    │
-    ├── modules/
-    │   ├── documents/
-    │   │   ├── components/
-    │   │   ├── composables/
-    │   │   ├── services/
-    │   │   ├── types/
-    │   │   └── pages/
-    │   │
-    │   ├── executions/
-    │   │   ├── components/
-    │   │   ├── composables/
-    │   │   ├── services/
-    │   │   ├── types/
-    │   │   └── pages/
-    │   │
-    │   └── review/
-    │       ├── components/
-    │       ├── composables/
-    │       ├── services/
-    │       ├── types/
-    │       └── pages/
-    │
-    ├── shared/
-    │   ├── components/
-    │   ├── composables/
-    │   ├── utils/
-    │   └── types/
-    │
-    ├── assets/
-    └── main.ts
+├── app/
+│   ├── assets/
+│   ├── components/
+│   │   ├── documents/
+│   │   ├── executions/
+│   │   └── review/
+│   ├── composables/          # API access and state
+│   ├── layouts/
+│   ├── pages/
+│   ├── utils/
+│   └── app.vue
+├── shared/
+│   └── types/                # API request and response types
+└── nuxt.config.ts
 ```
+
+Routing is file-based (`pages/`); there is no hand-written router.
 
 Frontend responsibilities:
 
@@ -517,7 +500,9 @@ Frontend responsibilities:
 
 Use Vue 3 Composition API and TypeScript.
 
-The frontend must consume the backend REST API through the `services/` layer of each module.
+The frontend must consume the backend REST API through composables; pages and components do not call the API directly.
+
+In development, Nuxt proxies `/api` to the FastAPI server (`nitro.devProxy`), so the backend needs no CORS configuration.
 
 ---
 
@@ -886,7 +871,7 @@ Estimated completion: 5 days.
 
 **Deliverable:** complete stateful workflow with human intervention.
 
-## Day 4 — Vue Frontend
+## Day 4 — Nuxt Frontend
 
 - Create application layout.
 - Implement dashboard.
@@ -920,7 +905,7 @@ Repository name:
 
 Suggested description:
 
-> A stateful document intelligence system built with Python, LangGraph, FastAPI and Vue 3, featuring structured extraction, deterministic validation and human-in-the-loop workflows.
+> A stateful document intelligence system built with Python, LangGraph, FastAPI and Nuxt, featuring structured extraction, deterministic validation and human-in-the-loop workflows.
 
 Suggested README structure:
 
@@ -975,7 +960,7 @@ The final MVP must include:
 - Python + FastAPI backend.
 - LangGraph orchestration.
 - LangChain only where useful.
-- Vue 3 + TypeScript frontend.
+- Nuxt 4 + TypeScript frontend.
 - PostgreSQL persistence.
 - PostgreSQL graph checkpointing.
 - PDF/TXT processing.
