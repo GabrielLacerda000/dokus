@@ -1,0 +1,29 @@
+<script setup lang="ts">
+import type { DocumentRecord } from '~~/shared/types/documents'
+
+defineProps<{ doc: DocumentRecord }>()
+</script>
+
+<template>
+  <div>
+    <AppBanner v-if="doc.status === 'running'" tone="progress" icon="clock" title="Em andamento">
+      <p class="banner-text">Esta tela se atualiza sozinha. Você pode sair dela; o documento continua sendo processado.</p>
+    </AppBanner>
+    <template v-else-if="doc.status === 'awaiting_review'">
+      <AppBanner tone="warning" icon="user" title="Fluxo pausado: precisa de revisão">
+        <p class="banner-text">A validação falhou na extração e na nova tentativa. Confira {{ Object.keys(doc.errors).length }} campos com o original e decida.</p>
+      </AppBanner>
+      <div class="aside-actions mt-4"><BaseButton :to="executionPath(doc)" icon="split" block>Revisar agora</BaseButton></div>
+    </template>
+    <div v-else-if="doc.status === 'completed'" class="aside-actions">
+      <BaseButton :to="executionPath(doc)" icon="fileText" block>Ver resultado</BaseButton>
+    </div>
+    <template v-else-if="doc.status === 'failed'">
+      <AppBanner tone="danger" icon="alertCircle" title="A execução falhou">
+        <p class="banner-text">Parou na etapa {{ doc.failure?.step }}.</p>
+      </AppBanner>
+      <div class="aside-actions mt-4"><BaseButton :to="executionPath(doc)" variant="secondary" block>Ver detalhes da falha</BaseButton></div>
+    </template>
+    <div v-else class="aside-actions"><BaseButton :to="executionPath(doc)" variant="secondary" block>Ver registro da rejeição</BaseButton></div>
+  </div>
+</template>

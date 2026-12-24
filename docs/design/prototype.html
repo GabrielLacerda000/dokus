@@ -1,0 +1,2363 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><script type="application/json" data-od-external-dependencies>["https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@400;500&display=swap"]</script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dokus — inteligência documental</title>
+  <meta name="description" content="Dokus classifica, extrai e valida dados de contratos, faturas e propostas, com revisão humana quando a validação falha." />
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('dokus-theme'); } catch (e) {}
+      if (!t) t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+/* OD-LAYOUT-PRIMITIVES v1 — structure only: display, flex/grid, overflow, wrapping, ratio, geometry.
+   Put this @layer first; product CSS outside the layer wins ordinary layout rules.
+   Native hidden and closed-dialog states take precedence over component display rules. */
+@layer od-layout {
+  [hidden]:not([hidden="until-found" i]) { display: none !important; }
+  dialog:not([open]) { display: none !important; }
+  :where(.od-stack,.od-row,.od-row-top,.od-cluster,.od-grid,.od-field,.od-stat,.od-cell,.od-tile) > :where(*) { min-width: 0; }
+  .od-stack   { display: flex; flex-direction: column; gap: var(--od-gap, 8px); }
+  .od-row     { display: flex; align-items: center; gap: var(--od-gap, 8px); }
+  .od-row-top { display: flex; align-items: flex-start; gap: var(--od-gap, 8px); }
+  .od-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--od-gap, 8px); }
+  .od-fill    { flex: 1 1 0; min-width: 0; }
+  .od-fixed   { flex: none; }
+  .od-grid    { display: grid; gap: var(--od-gap, 12px); grid-template-columns: repeat(var(--od-cols, 3), minmax(0, 1fr)); }
+  .od-stat, .od-field, .od-cell { display: grid; gap: var(--od-gap, 2px); }
+  :where(.od-stat,.od-field,.od-cell) > :where(*) { display: block; }
+  .od-tile { display: grid; grid-template-rows: auto 1fr; }
+  :where(.od-tile) > :where(*) { display: block; }
+  .od-media { display: block; width: 100%; height: auto; aspect-ratio: var(--od-ratio, auto); }
+  .od-media-cover { object-fit: cover; }
+  .od-icon { display: inline-block; inline-size: var(--od-icon-size, 1em); block-size: var(--od-icon-size, 1em); flex: none; }
+  .od-truncate { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .od-clamp-2, .od-clamp-3 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .od-clamp-2 { -webkit-line-clamp: 2; }
+  .od-clamp-3 { -webkit-line-clamp: 3; }
+  .od-lines-2 { min-height: calc(2 * 1.4em); }
+  .od-nowrap  { white-space: nowrap; }
+  .od-keep    { word-break: keep-all; overflow-wrap: anywhere; }
+  .od-screen { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+  .od-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+  .od-rail { display: flex; gap: var(--od-gap, 8px); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
+             padding-inline: var(--od-rail-pad, 16px); scroll-padding-inline: var(--od-rail-pad, 16px); }
+  .od-rail::-webkit-scrollbar { display: none; }
+  :where(.od-rail) > :where(*) { flex: none; scroll-snap-align: start; }
+  :where(.od-rail) > :where(:last-child) { margin-inline-end: var(--od-rail-pad, 16px); }
+  .od-spacer { flex: none; visibility: hidden; pointer-events: none; }
+  .od-touch  { min-width: 44px; min-height: 44px; }
+}
+:root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
+/* /OD-LAYOUT-PRIMITIVES v1 */
+  </style>
+  <style data-od-inline-asset="tokens.css">/* =========================================================
+   Dokus — tokens
+   Metáfora: mesa de análise de documentos.
+   Papel frio e neutro, tinta, régua, margem de anotação, carimbo.
+   Uma única cor de ação (azul-tinta). Demais cores = status.
+   ========================================================= */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* ---------- Superfícies (papel) ---------- */
+  --c-desk:        #eef0f1; /* mesa: fundo da página */
+  --c-sheet:       #ffffff; /* folha: superfícies de leitura */
+  --c-sheet-sunk:  #f5f6f7; /* folha rebaixada: cabeçalhos, campos */
+  --c-sheet-hover: #f0f2f4;
+
+  /* ---------- Tinta (texto) ---------- */
+  --c-ink:   #15181c; /* texto principal        17.8:1 na folha */
+  --c-ink-2: #434a52; /* texto secundário        8.9:1 */
+  --c-ink-3: #5f6770; /* metadados               5.7:1 */
+  --c-ink-inverse: #ffffff;
+
+  /* ---------- Linhas (régua, bordas) ---------- */
+  --c-rule:        #d6dadd;
+  --c-rule-strong: #aab1b8;
+  --c-tick:        #c3c9ce;
+
+  /* ---------- Ação (única cor de ação) ---------- */
+  --c-action:        #2140a6; /* 8.9:1 na folha */
+  --c-action-hover:  #19318a;
+  --c-action-active: #132669;
+  --c-action-on:     #ffffff;
+  --c-action-soft:   #e7ebf7;
+  --c-focus:         #2140a6;
+
+  /* ---------- Status (só status) ---------- */
+  --c-success:      #1b6a38; --c-success-bg: #e4f1e8; --c-success-line: #8cc4a0;
+  --c-warning:      #845000; --c-warning-bg: #fbefd9; --c-warning-line: #dcb36a;
+  --c-danger:       #b0231a; --c-danger-bg:  #fbe5e3; --c-danger-line:  #e39a94;
+  --c-progress:     #0b5b69; --c-progress-bg:#dff0f2; --c-progress-line:#86c3cc;
+  --c-neutral:      #4f5760; --c-neutral-bg: #eceef0; --c-neutral-line: #c3c9ce;
+
+  /* Anotação humana (grafite de lápis) — não é status, é autoria */
+  --c-annot:      #3c3f8f;
+  --c-annot-bg:   #eeeef8;
+  --c-annot-line: #9a9dd0;
+
+  --c-highlight: #fff2b8; /* marca-texto no documento original */
+  --c-scrim: rgb(14 16 19 / 0.48);
+
+  /* ---------- Tipografia ---------- */
+  --font-display: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+  --font-ui:      "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono:    "IBM Plex Mono", ui-monospace, "Cascadia Mono", Menlo, monospace;
+
+  /* escala ~1,25 arredondada */
+  --t-12: 0.75rem;  /* micro, régua */
+  --t-14: 0.875rem; /* legenda, metadado */
+  --t-16: 1rem;     /* corpo */
+  --t-18: 1.125rem; /* corpo de leitura */
+  --t-20: 1.25rem;  /* subtítulo */
+  --t-24: 1.5rem;   /* título de seção */
+  --t-32: 2rem;     /* título de tela */
+  --t-40: 2.5rem;   /* display */
+
+  --lh-tight: 1.2;
+  --lh-snug:  1.35;
+  --lh-body:  1.55;
+
+  --w-regular: 400;
+  --w-medium:  500;
+  --w-semi:    600;
+
+  /* ---------- Espaçamento: múltiplos de 8 (4 = meio passo) ---------- */
+  --s-half: 4px;
+  --s-1: 8px;
+  --s-2: 16px;
+  --s-3: 24px;
+  --s-4: 32px;
+  --s-5: 40px;
+  --s-6: 48px;
+  --s-8: 64px;
+  --s-10: 80px;
+
+  /* ---------- Forma ---------- */
+  --r-1: 2px;  /* folhas, tabelas */
+  --r-2: 4px;  /* campos, botões */
+  --r-3: 8px;  /* painéis, diálogos */
+  --r-pill: 999px;
+
+  --line: 1px;
+  --line-2: 2px;
+
+  /* Sem sombras flutuantes: profundidade vem do papel sobre a mesa */
+  --elev-sheet: 0 0 0 1px var(--c-rule);
+  --elev-lift:  0 0 0 1px var(--c-rule), 0 8px 24px rgb(20 24 28 / 0.10);
+
+  /* ---------- Movimento ---------- */
+  --m-fast: 150ms;
+  --m-base: 220ms;
+  --m-slow: 320ms;
+  --m-exit: 140ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-in:  cubic-bezier(0.5, 0, 0.8, 0.3);
+
+  /* ---------- Layout ---------- */
+  --sidebar-w: 248px;
+  --content-max: 1120px;
+  --tap: 44px;
+}
+
+/* ---------- Tema escuro: escolhido de forma independente ---------- */
+:root[data-theme="dark"],
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --c-desk:        #0f1114;
+  --c-sheet:       #181b1f;
+  --c-sheet-sunk:  #1e2227;
+  --c-sheet-hover: #23282d;
+
+  --c-ink:   #eceef0; /* 14.9:1 */
+  --c-ink-2: #b9bfc6; /*  9.3:1 */
+  --c-ink-3: #8f97a0; /*  5.8:1 */
+  --c-ink-inverse: #0f1114;
+
+  --c-rule:        #2e3339;
+  --c-rule-strong: #4a5159;
+  --c-tick:        #3a4047;
+
+  --c-action:        #8ea6ff; /* 7.4:1 */
+  --c-action-hover:  #aabcff;
+  --c-action-active: #c3d0ff;
+  --c-action-on:     #0b1433;
+  --c-action-soft:   #1c2442;
+  --c-focus:         #aabcff;
+
+  --c-success: #74d095; --c-success-bg: #14281b; --c-success-line: #2f6b44;
+  --c-warning: #e9b862; --c-warning-bg: #2c2313; --c-warning-line: #75592a;
+  --c-danger:  #ff8f86; --c-danger-bg:  #331a19; --c-danger-line:  #7d3a35;
+  --c-progress:#68c8d6; --c-progress-bg:#112a2e; --c-progress-line:#2c6670;
+  --c-neutral: #aab1b8; --c-neutral-bg: #23272c; --c-neutral-line: #454c54;
+
+  --c-annot:      #b3b6ff;
+  --c-annot-bg:   #1f2140;
+  --c-annot-line: #4f5394;
+
+  --c-highlight: #4a3f12;
+  --c-scrim: rgb(0 0 0 / 0.62);
+
+  --elev-lift: 0 0 0 1px var(--c-rule-strong), 0 8px 24px rgb(0 0 0 / 0.45);
+}
+</style>
+  <style data-od-inline-asset="dokus.css">/* =========================================================
+   Dokus — componentes e layout (depende de tokens.css)
+   ========================================================= */
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--c-desk);
+  color: var(--c-ink);
+  font-family: var(--font-ui);
+  font-size: var(--t-16);
+  line-height: var(--lh-body);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, h4, p, ol, ul, dl, dd, figure { margin: 0; }
+ol, ul { padding: 0; list-style: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--c-action); text-underline-offset: 3px; }
+a:hover { color: var(--c-action-hover); }
+
+:focus-visible {
+  outline: var(--line-2) solid var(--c-focus);
+  outline-offset: 2px;
+  border-radius: var(--r-1);
+}
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.skip-link {
+  position: absolute; left: var(--s-2); top: -100px; z-index: 100;
+  background: var(--c-action); color: var(--c-action-on);
+  padding: var(--s-1) var(--s-2); border-radius: var(--r-2); text-decoration: none;
+}
+.skip-link:focus { top: var(--s-2); color: var(--c-action-on); }
+
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; }
+.serif { font-family: var(--font-display); }
+.muted { color: var(--c-ink-3); }
+.ink-2 { color: var(--c-ink-2); }
+
+/* ---------- Tipografia de tela ---------- */
+.t-display { font-family: var(--font-display); font-size: var(--t-40); line-height: var(--lh-tight); font-weight: var(--w-regular); letter-spacing: -0.01em; }
+.t-title   { font-family: var(--font-display); font-size: var(--t-32); line-height: var(--lh-tight); font-weight: var(--w-regular); letter-spacing: -0.005em; }
+.t-section { font-family: var(--font-display); font-size: var(--t-24); line-height: var(--lh-snug); font-weight: var(--w-regular); }
+.t-sub     { font-size: var(--t-20); line-height: var(--lh-snug); font-weight: var(--w-semi); }
+.t-body-lg { font-size: var(--t-18); line-height: var(--lh-body); }
+.t-caption { font-size: var(--t-14); line-height: 1.45; }
+.t-label {
+  font-family: var(--font-mono); font-size: var(--t-12); line-height: 1.4;
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-ink-3); font-weight: var(--w-medium);
+}
+
+/* =========================================================
+   Botões
+   ========================================================= */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s-1);
+  min-height: 40px; padding: 0 var(--s-2);
+  border: var(--line) solid transparent; border-radius: var(--r-2);
+  font-size: var(--t-14); font-weight: var(--w-semi); line-height: 1.2;
+  text-decoration: none; white-space: nowrap;
+  transition: background-color var(--m-fast) var(--ease-out), border-color var(--m-fast) var(--ease-out), color var(--m-fast) var(--ease-out);
+}
+.btn .od-icon { --od-icon-size: 18px; }
+.btn-primary   { background: var(--c-action); color: var(--c-action-on); }
+.btn-secondary { background: var(--c-sheet); color: var(--c-ink); border-color: var(--c-rule-strong); }
+.btn-danger    { background: var(--c-sheet); color: var(--c-danger); border-color: var(--c-danger-line); }
+.btn-ghost     { background: transparent; color: var(--c-ink-2); padding: 0 var(--s-1); }
+@media (hover: hover) {
+  .btn-primary:hover   { background: var(--c-action-hover); color: var(--c-action-on); }
+  .btn-secondary:hover { background: var(--c-sheet-hover); border-color: var(--c-ink-3); color: var(--c-ink); }
+  .btn-danger:hover    { background: var(--c-danger); border-color: var(--c-danger); color: var(--c-sheet); }
+  .btn-ghost:hover     { background: var(--c-sheet-hover); color: var(--c-ink); }
+}
+.btn-primary:active { background: var(--c-action-active); }
+.btn:disabled, .btn[aria-disabled="true"] {
+  cursor: not-allowed; background: var(--c-sheet-sunk); color: var(--c-ink-3); border-color: var(--c-rule);
+}
+.btn.is-loading { cursor: progress; }
+.btn.is-loading .btn-spin { display: inline-block; }
+.btn-spin { display: none; animation: spin 900ms linear infinite; }
+.btn-block { width: 100%; }
+.btn-icon { width: 40px; padding: 0; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* =========================================================
+   Badges
+   ========================================================= */
+/* Tipo: neutro (cor é reservada a status). Distinção por sigla + ícone. */
+.badge-type {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 26px; padding: 0 8px 0 4px;
+  border: var(--line) solid var(--c-rule-strong); border-radius: var(--r-2);
+  background: var(--c-sheet); color: var(--c-ink);
+  font-size: var(--t-14); font-weight: var(--w-medium); white-space: nowrap;
+}
+.badge-type .code {
+  font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em;
+  padding: 1px 4px; border-radius: var(--r-1);
+  background: var(--c-ink); color: var(--c-sheet);
+}
+.badge-type[data-type="desconhecido"] { border-style: dashed; color: var(--c-ink-2); }
+.badge-type[data-type="desconhecido"] .code { background: transparent; color: var(--c-ink-2); box-shadow: inset 0 0 0 1px var(--c-rule-strong); }
+
+/* Status: cor + ícone + texto, nunca só cor */
+.badge-status {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 26px; padding: 0 10px 0 8px;
+  border: var(--line) solid; border-radius: var(--r-pill);
+  font-size: var(--t-14); font-weight: var(--w-medium); white-space: nowrap;
+}
+.badge-status .od-icon { --od-icon-size: 15px; }
+.badge-status[data-tone="success"]  { color: var(--c-success);  background: var(--c-success-bg);  border-color: var(--c-success-line); }
+.badge-status[data-tone="warning"]  { color: var(--c-warning);  background: var(--c-warning-bg);  border-color: var(--c-warning-line); }
+.badge-status[data-tone="danger"]   { color: var(--c-danger);   background: var(--c-danger-bg);   border-color: var(--c-danger-line); }
+.badge-status[data-tone="progress"] { color: var(--c-progress); background: var(--c-progress-bg); border-color: var(--c-progress-line); }
+.badge-status[data-tone="neutral"]  { color: var(--c-neutral);  background: var(--c-neutral-bg);  border-color: var(--c-neutral-line); }
+.badge-status[data-tone="annot"]    { color: var(--c-annot);    background: var(--c-annot-bg);    border-color: var(--c-annot-line); border-style: dashed; }
+.badge-status[data-tone="progress"] .od-icon.spin { animation: spin 1.2s linear infinite; }
+
+/* =========================================================
+   Folha (papel) com régua
+   ========================================================= */
+.sheet {
+  background: var(--c-sheet);
+  border-radius: var(--r-1);
+  box-shadow: var(--elev-sheet);
+}
+.ruler {
+  height: 12px;
+  border-bottom: var(--line) solid var(--c-rule);
+  background-image:
+    repeating-linear-gradient(to right, var(--c-tick) 0 1px, transparent 1px 40px),
+    repeating-linear-gradient(to right, var(--c-tick) 0 1px, transparent 1px 8px);
+  background-size: 100% 12px, 100% 5px;
+  background-position: 0 0, 0 100%;
+  background-repeat: no-repeat;
+  border-radius: var(--r-1) var(--r-1) 0 0;
+}
+
+/* =========================================================
+   Banner de erro / aviso
+   ========================================================= */
+.banner {
+  display: flex; align-items: flex-start; gap: var(--s-2);
+  padding: var(--s-2);
+  border: var(--line) solid; border-radius: var(--r-2);
+}
+.banner > .od-icon { --od-icon-size: 22px; margin-top: 1px; }
+.banner-body { flex: 1 1 0; min-width: 0; display: grid; gap: var(--s-half); }
+.banner-title { font-weight: var(--w-semi); }
+.banner-text { font-size: var(--t-14); color: var(--c-ink-2); }
+.banner ul { display: grid; gap: 2px; margin-top: var(--s-half); font-size: var(--t-14); }
+.banner ul a { color: inherit; font-weight: var(--w-medium); }
+.banner[data-tone="danger"]  { color: var(--c-danger);  background: var(--c-danger-bg);  border-color: var(--c-danger-line); }
+.banner[data-tone="warning"] { color: var(--c-warning); background: var(--c-warning-bg); border-color: var(--c-warning-line); }
+.banner[data-tone="progress"]{ color: var(--c-progress);background: var(--c-progress-bg);border-color: var(--c-progress-line); }
+.banner[data-tone="danger"] .banner-title, .banner[data-tone="warning"] .banner-title, .banner[data-tone="progress"] .banner-title { color: inherit; }
+.banner .code-chip { font-family: var(--font-mono); font-size: var(--t-12); padding: 1px 6px; border: var(--line) solid currentColor; border-radius: var(--r-1); }
+
+/* =========================================================
+   Toast
+   ========================================================= */
+.toast-region {
+  position: fixed; z-index: 60; right: var(--s-3); bottom: var(--s-3);
+  display: grid; gap: var(--s-1); width: min(400px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  display: flex; align-items: flex-start; gap: var(--s-2);
+  padding: 12px var(--s-1) 12px var(--s-2);
+  background: var(--c-ink); color: var(--c-sheet);
+  border-radius: var(--r-2);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
+  animation: toast-in var(--m-base) var(--ease-out);
+}
+.toast.is-leaving { animation: toast-out var(--m-exit) var(--ease-in) forwards; }
+.toast > .od-icon { --od-icon-size: 20px; margin-top: 1px; }
+.toast-body { flex: 1 1 0; min-width: 0; display: grid; gap: 2px; font-size: var(--t-14); }
+.toast-title { font-weight: var(--w-semi); }
+.toast-close { flex: none; width: 32px; height: 32px; display: grid; place-items: center; background: transparent; border: 0; color: inherit; border-radius: var(--r-2); opacity: 0.85; }
+.toast-close:hover { opacity: 1; background: rgb(127 127 127 / 0.2); }
+.toast-close:focus-visible { outline-color: var(--c-sheet); }
+.toast[data-tone="success"] > .od-icon { color: var(--c-success-line); }
+.toast[data-tone="danger"]  > .od-icon { color: var(--c-danger-line); }
+:root[data-theme="dark"] .toast[data-tone="success"] > .od-icon { color: var(--c-success-line); }
+@keyframes toast-in  { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(6px); } }
+
+/* =========================================================
+   Dropzone
+   ========================================================= */
+.dropzone {
+  position: relative;
+  display: grid; justify-items: center; align-content: center; gap: var(--s-2);
+  min-height: 320px; padding: var(--s-5) var(--s-3);
+  text-align: center;
+  background: var(--c-sheet);
+  border: var(--line-2) dashed var(--c-rule-strong);
+  border-radius: var(--r-3);
+  transition: border-color var(--m-fast) var(--ease-out), background-color var(--m-fast) var(--ease-out);
+}
+.dropzone .dz-glyph {
+  width: 64px; height: 64px; display: grid; place-items: center;
+  border: var(--line) solid var(--c-rule); border-radius: var(--r-2);
+  background: var(--c-sheet-sunk); color: var(--c-ink-2);
+}
+.dropzone .dz-glyph .od-icon { --od-icon-size: 28px; }
+.dz-title { font-family: var(--font-display); font-size: var(--t-24); line-height: var(--lh-snug); }
+.dz-hint { color: var(--c-ink-2); font-size: var(--t-14); }
+.dz-specs { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-1); }
+.dz-spec {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-family: var(--font-mono); font-size: var(--t-12); letter-spacing: 0.02em;
+  padding: 4px 8px; border: var(--line) solid var(--c-rule); border-radius: var(--r-1); color: var(--c-ink-2);
+  background: var(--c-sheet-sunk);
+}
+.dz-spec .od-icon { --od-icon-size: 14px; }
+.dropzone[data-state="dragging"] {
+  border-color: var(--c-action); border-style: solid;
+  background: var(--c-action-soft);
+}
+.dropzone[data-state="dragging"] .dz-glyph { color: var(--c-action); border-color: var(--c-action); transform: translateY(-2px); transition: transform var(--m-fast) var(--ease-out); }
+.dropzone[data-state="error"] { border-color: var(--c-danger-line); border-style: solid; }
+.dropzone[data-state="uploading"] { border-style: solid; border-color: var(--c-rule-strong); }
+
+.dz-file {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-2);
+  width: min(520px, 100%); padding: var(--s-2);
+  border: var(--line) solid var(--c-rule); border-radius: var(--r-2); background: var(--c-sheet-sunk); text-align: left;
+}
+.dz-file .od-icon { --od-icon-size: 24px; color: var(--c-ink-2); }
+.dz-file-meta { display: grid; gap: 2px; min-width: 0; }
+.progress {
+  height: 6px; border-radius: var(--r-pill); background: var(--c-rule); overflow: hidden;
+}
+.progress > span {
+  display: block; height: 100%; width: 100%; background: var(--c-progress);
+  transform-origin: left center; transform: scaleX(var(--p, 0));
+  transition: transform var(--m-base) linear;
+}
+
+/* =========================================================
+   Filtros (chips)
+   ========================================================= */
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 36px; padding: 0 12px;
+  border: var(--line) solid var(--c-rule-strong); border-radius: var(--r-pill);
+  background: var(--c-sheet); color: var(--c-ink-2);
+  font-size: var(--t-14); font-weight: var(--w-medium); white-space: nowrap;
+}
+.chip .count { font-family: var(--font-mono); font-size: var(--t-12); color: var(--c-ink-3); }
+.chip[aria-pressed="true"] { background: var(--c-ink); color: var(--c-sheet); border-color: var(--c-ink); }
+.chip[aria-pressed="true"] .count { color: inherit; opacity: 0.8; }
+.chip .od-icon { --od-icon-size: 14px; display: none; }
+.chip[aria-pressed="true"] .od-icon { display: inline-block; }
+@media (hover: hover) { .chip:not([aria-pressed="true"]):hover { border-color: var(--c-ink-3); color: var(--c-ink); background: var(--c-sheet-hover); } }
+
+/* =========================================================
+   Tabela
+   ========================================================= */
+.table-wrap { overflow: hidden; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--t-14); }
+.table thead th {
+  text-align: left; padding: 10px var(--s-2);
+  font-family: var(--font-mono); font-size: var(--t-12); font-weight: var(--w-medium);
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-ink-3);
+  background: var(--c-sheet-sunk); border-bottom: var(--line) solid var(--c-rule);
+}
+.table tbody td { padding: 12px var(--s-2); border-bottom: var(--line) solid var(--c-rule); vertical-align: middle; }
+.table tbody tr:last-child td { border-bottom: 0; }
+.table tbody tr { transition: background-color var(--m-fast) var(--ease-out); }
+@media (hover: hover) { .table tbody tr.is-link:hover { background: var(--c-sheet-hover); } }
+.table tbody tr.is-link { cursor: pointer; }
+.table .col-date { white-space: nowrap; color: var(--c-ink-2); }
+.row-link {
+  display: grid; gap: 2px; min-width: 0;
+  color: var(--c-ink); text-decoration: none; background: none; border: 0; padding: 0; text-align: left;
+}
+.row-link .name { font-weight: var(--w-medium); }
+.row-link .meta { font-family: var(--font-mono); font-size: var(--t-12); color: var(--c-ink-3); }
+.row-link:hover .name { text-decoration: underline; text-underline-offset: 3px; }
+.table .num { text-align: right; }
+
+/* Skeleton */
+.skel { display: block; height: 12px; border-radius: var(--r-1); background: var(--c-rule); animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.45; } }
+
+/* =========================================================
+   Stepper do pipeline (régua vertical)
+   ========================================================= */
+.stepper { position: relative; display: grid; }
+.step {
+  position: relative;
+  display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 0 var(--s-2);
+  padding-bottom: var(--s-3);
+}
+.step:last-child { padding-bottom: 0; }
+.step::before { /* trilho da régua */
+  content: ""; position: absolute; left: 19px; top: 40px; bottom: 0; width: 2px;
+  background: var(--c-rule);
+}
+.step:last-child::before { display: none; }
+.step[data-state="done"]::before { background: var(--c-success-line); }
+.step-node {
+  position: relative; z-index: 1;
+  width: 40px; height: 40px; display: grid; place-items: center;
+  border-radius: var(--r-pill); border: var(--line-2) solid var(--c-rule-strong);
+  background: var(--c-sheet); color: var(--c-ink-3);
+}
+.step-node .od-icon { --od-icon-size: 20px; }
+.step[data-state="active"]  .step-node { border-color: var(--c-progress); color: var(--c-progress); background: var(--c-progress-bg); }
+.step[data-state="active"]  .step-node .od-icon { animation: spin 1.2s linear infinite; }
+.step[data-state="done"]    .step-node { border-color: var(--c-success); color: var(--c-success); background: var(--c-success-bg); }
+.step[data-state="failed"]  .step-node { border-color: var(--c-danger); color: var(--c-danger); background: var(--c-danger-bg); }
+.step[data-state="waiting"] .step-node { border-color: var(--c-warning); color: var(--c-warning); background: var(--c-warning-bg); }
+.step[data-state="skipped"] .step-node { border-style: dashed; }
+.step[data-kind="retry"] .step-node { border-radius: var(--r-2); }
+.step-body { display: grid; gap: 2px; padding-top: 8px; min-width: 0; }
+.step-title { font-weight: var(--w-semi); }
+.step-state { font-size: var(--t-14); color: var(--c-ink-2); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.step[data-state="active"]  .step-state { color: var(--c-progress); }
+.step[data-state="done"]    .step-state { color: var(--c-success); }
+.step[data-state="failed"]  .step-state { color: var(--c-danger); }
+.step[data-state="waiting"] .step-state { color: var(--c-warning); }
+.step-note { font-size: var(--t-14); color: var(--c-ink-2); margin-top: var(--s-half); }
+.step-note .mono { font-size: var(--t-12); }
+.step-time { padding-top: 10px; font-family: var(--font-mono); font-size: var(--t-12); color: var(--c-ink-3); white-space: nowrap; }
+.step.is-new { animation: step-in var(--m-slow) var(--ease-out); }
+@keyframes step-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.step-tag {
+  font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase;
+  padding: 1px 6px; border: var(--line) dashed var(--c-warning-line); color: var(--c-warning); border-radius: var(--r-1);
+}
+
+/* Stepper compacto horizontal (mini) */
+.mini-steps { display: flex; align-items: center; gap: 4px; }
+.mini-steps span { width: 18px; height: 4px; border-radius: 2px; background: var(--c-rule); }
+.mini-steps span[data-state="done"] { background: var(--c-success); }
+.mini-steps span[data-state="active"] { background: var(--c-progress); }
+.mini-steps span[data-state="failed"] { background: var(--c-danger); }
+.mini-steps span[data-state="waiting"] { background: var(--c-warning); }
+
+/* =========================================================
+   Campo extraído (ficha com margem de anotação)
+   ========================================================= */
+.xf {
+  display: grid; grid-template-columns: minmax(140px, 200px) minmax(0, 1fr);
+  gap: var(--s-half) var(--s-3);
+  padding: 14px var(--s-3);
+  border-bottom: var(--line) solid var(--c-rule);
+}
+.xf:last-child { border-bottom: 0; }
+.xf-label { font-size: var(--t-14); color: var(--c-ink-3); padding-top: 2px; }
+.xf-value { font-family: var(--font-mono); font-size: 15px; line-height: 1.5; color: var(--c-ink); overflow-wrap: anywhere; }
+.xf-value.is-prose { font-family: var(--font-ui); font-size: var(--t-16); }
+.xf-value.is-empty { color: var(--c-ink-3); font-style: italic; font-family: var(--font-ui); }
+.xf-note {
+  grid-column: 2; display: flex; align-items: flex-start; gap: 6px;
+  font-size: var(--t-14); line-height: 1.4;
+}
+.xf-note .od-icon { --od-icon-size: 16px; margin-top: 1px; }
+.xf--error { background: var(--c-danger-bg); }
+.xf--error .xf-note { color: var(--c-danger); }
+.xf--error .xf-value { text-decoration: underline wavy var(--c-danger-line); text-underline-offset: 4px; }
+.xf--corrected { background: var(--c-annot-bg); }
+.xf--corrected .xf-note { color: var(--c-annot); }
+.xf--corrected .xf-label::after { content: " ✎"; color: var(--c-annot); }
+.xf-was { font-family: var(--font-mono); font-size: var(--t-12); color: var(--c-ink-3); text-decoration: line-through; }
+
+/* Lista de itens / cláusulas dentro da ficha */
+.items { width: 100%; border-collapse: collapse; font-size: var(--t-14); }
+.items th { text-align: left; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-ink-3); font-weight: var(--w-medium); padding: 6px 8px 6px 0; border-bottom: var(--line) solid var(--c-rule); }
+.items td { padding: 8px 8px 8px 0; border-bottom: var(--line) dotted var(--c-rule); font-family: var(--font-mono); vertical-align: top; }
+.items td:first-child { font-family: var(--font-ui); }
+.items .num { text-align: right; padding-right: 0; white-space: nowrap; }
+.items tfoot td { border-bottom: 0; font-weight: var(--w-semi); padding-top: 10px; }
+.clauses { display: grid; gap: var(--s-1); counter-reset: cl; }
+.clauses li { display: grid; grid-template-columns: 32px minmax(0, 1fr); font-family: var(--font-ui); font-size: var(--t-14); line-height: 1.5; }
+.clauses li::before { counter-increment: cl; content: counter(cl, decimal-leading-zero); font-family: var(--font-mono); font-size: var(--t-12); color: var(--c-ink-3); padding-top: 2px; }
+
+/* =========================================================
+   Formulário de revisão
+   ========================================================= */
+.f-row { display: grid; gap: 6px; padding: var(--s-2) var(--s-3); border-bottom: var(--line) solid var(--c-rule); scroll-margin-top: 96px; }
+.f-row:last-child { border-bottom: 0; }
+.f-label { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-1); font-size: var(--t-14); font-weight: var(--w-semi); color: var(--c-ink); }
+.f-label .req { color: var(--c-ink-3); font-weight: var(--w-regular); font-size: var(--t-12); font-family: var(--font-mono); }
+.f-input, .f-textarea, .f-select {
+  width: 100%; min-height: 44px; padding: 10px 12px;
+  border: var(--line) solid var(--c-rule-strong); border-radius: var(--r-2);
+  background: var(--c-sheet); color: var(--c-ink);
+  font-family: var(--font-mono); font-size: 15px;
+  transition: border-color var(--m-fast) var(--ease-out), box-shadow var(--m-fast) var(--ease-out);
+}
+.f-textarea { font-family: var(--font-ui); font-size: var(--t-16); min-height: 96px; resize: vertical; line-height: 1.5; }
+.f-input:focus, .f-textarea:focus, .f-select:focus { outline: none; border-color: var(--c-focus); box-shadow: 0 0 0 2px var(--c-focus); }
+.f-input[aria-invalid="true"], .f-textarea[aria-invalid="true"] { border-color: var(--c-danger); background: var(--c-danger-bg); }
+.f-input[aria-invalid="true"]:focus { box-shadow: 0 0 0 2px var(--c-danger); }
+.f-input[readonly] { background: var(--c-sheet-sunk); color: var(--c-ink-2); }
+.f-help { font-size: var(--t-12); color: var(--c-ink-3); font-family: var(--font-mono); }
+.f-help b { font-weight: var(--w-medium); color: var(--c-ink-2); }
+.f-error { display: flex; align-items: flex-start; gap: 6px; font-size: var(--t-14); color: var(--c-danger); line-height: 1.4; }
+.f-error .od-icon { --od-icon-size: 16px; margin-top: 1px; }
+.f-changed { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-12); color: var(--c-annot); font-family: var(--font-mono); font-weight: var(--w-regular); }
+.f-changed .od-icon { --od-icon-size: 13px; }
+
+/* =========================================================
+   Carimbos (estados finais)
+   ========================================================= */
+.stamp {
+  display: inline-grid; justify-items: center; gap: 2px;
+  padding: 10px 18px 8px;
+  font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.14em;
+  transform: rotate(-4deg);
+  user-select: none;
+}
+.stamp .stamp-word { font-size: var(--t-24); font-weight: var(--w-semi); line-height: 1; }
+.stamp .stamp-sub { font-size: 11px; letter-spacing: 0.08em; }
+.stamp .od-icon { --od-icon-size: 18px; }
+.stamp-row { display: flex; align-items: center; gap: 8px; }
+.stamp--done   { color: var(--c-success); border: 3px double var(--c-success); border-radius: var(--r-3); }
+.stamp--reject { color: var(--c-neutral); border: 3px solid var(--c-neutral); border-radius: var(--r-1); transform: rotate(3deg);
+  background-image: linear-gradient(to top right, transparent calc(50% - 1px), var(--c-neutral-line) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)); }
+.stamp--fail   { color: var(--c-danger); border: 3px dashed var(--c-danger); border-radius: var(--r-pill); padding-inline: 24px; transform: rotate(-2deg); }
+.stamp-in { animation: stamp-in var(--m-slow) var(--ease-out); }
+@keyframes stamp-in { from { opacity: 0; transform: scale(1.15) rotate(-8deg); } }
+
+/* Confiança */
+.conf { display: grid; gap: 4px; min-width: 140px; }
+.conf-top { display: flex; justify-content: space-between; gap: var(--s-1); font-size: var(--t-14); }
+.conf-top b { font-family: var(--font-mono); font-weight: var(--w-semi); }
+.conf-bar { display: block; height: 6px; border-radius: var(--r-pill); background: var(--c-rule); overflow: hidden; position: relative; }
+.conf-bar > span { position: absolute; inset: 0; background: var(--c-ink-2); transform-origin: left; transform: scaleX(var(--v, 0)); }
+.conf-bar::after { /* limiar 80% */
+  content: ""; position: absolute; top: -2px; bottom: -2px; left: 80%; width: 2px; background: var(--c-ink);
+}
+
+/* =========================================================
+   Diálogo
+   ========================================================= */
+dialog.dlg {
+  width: min(520px, calc(100vw - 32px)); padding: 0; border: 0;
+  border-radius: var(--r-3); background: var(--c-sheet); color: var(--c-ink);
+  box-shadow: var(--elev-lift);
+}
+dialog.dlg::backdrop { background: var(--c-scrim); }
+dialog.dlg[open] { animation: dlg-in var(--m-base) var(--ease-out); }
+@keyframes dlg-in { from { opacity: 0; transform: translateY(8px); } }
+.dlg-head { padding: var(--s-3) var(--s-3) var(--s-1); display: grid; gap: var(--s-1); }
+.dlg-body { padding: var(--s-1) var(--s-3) var(--s-3); display: grid; gap: var(--s-2); }
+.dlg-foot { display: flex; justify-content: flex-end; gap: var(--s-1); padding: var(--s-2) var(--s-3); border-top: var(--line) solid var(--c-rule); background: var(--c-sheet-sunk); border-radius: 0 0 var(--r-3) var(--r-3); }
+
+/* =========================================================
+   Tabs (revisão no mobile)
+   ========================================================= */
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--c-sheet-sunk); border: var(--line) solid var(--c-rule); border-radius: var(--r-2); }
+.tab { min-height: 44px; border: 0; border-radius: var(--r-1); background: transparent; color: var(--c-ink-2); font-weight: var(--w-semi); font-size: var(--t-14); display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.tab[aria-selected="true"] { background: var(--c-sheet); color: var(--c-ink); box-shadow: 0 0 0 1px var(--c-rule-strong); }
+.tab .count { font-family: var(--font-mono); font-size: 11px; padding: 0 6px; border-radius: var(--r-pill); background: var(--c-danger-bg); color: var(--c-danger); border: 1px solid var(--c-danger-line); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+  .step[data-state="active"] .step-node .od-icon, .btn-spin, .badge-status .od-icon.spin { animation: none !important; }
+}
+
+@media (pointer: coarse) {
+  .btn { min-height: var(--tap); }
+  .chip { min-height: var(--tap); }
+  .btn-icon { width: var(--tap); }
+}
+</style>
+  <style>
+    /* ---------- Moldura do app ---------- */
+    :root { --bottomnav-h: 64px; }
+    .app { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 100vh; }
+
+    .sidebar {
+      position: sticky; top: 0; height: 100vh;
+      display: grid; grid-template-rows: auto 1fr auto; gap: var(--s-3);
+      padding: var(--s-3) var(--s-2);
+      background: var(--c-sheet); border-right: var(--line) solid var(--c-rule);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 0 var(--s-1); color: var(--c-ink); text-decoration: none; }
+    .brand-mark {
+      width: 32px; height: 32px; display: grid; place-items: center; flex: none;
+      border: var(--line-2) solid var(--c-ink); border-radius: var(--r-1);
+      font-family: var(--font-mono); font-weight: var(--w-semi); font-size: 15px; letter-spacing: -0.02em;
+      transform: rotate(-3deg);
+    }
+    .brand-name { font-family: var(--font-display); font-size: var(--t-24); line-height: 1; letter-spacing: -0.01em; }
+    .brand-tag { display: block; font-family: var(--font-mono); font-size: 11px; color: var(--c-ink-3); letter-spacing: 0.04em; margin-top: 2px; }
+
+    .nav { display: grid; gap: 2px; align-content: start; }
+    .nav-item {
+      display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 var(--s-1) 0 12px;
+      border: 0; background: transparent; border-radius: var(--r-2);
+      color: var(--c-ink-2); font-size: var(--t-14); font-weight: var(--w-medium); text-align: left; width: 100%;
+    }
+    .nav-item .od-icon { --od-icon-size: 20px; }
+    .nav-item .count { margin-left: auto; font-family: var(--font-mono); font-size: var(--t-12); min-width: 24px; text-align: center; padding: 1px 6px; border-radius: var(--r-pill); border: 1px solid var(--c-warning-line); color: var(--c-warning); background: var(--c-warning-bg); }
+    @media (hover: hover) { .nav-item:hover { background: var(--c-sheet-hover); color: var(--c-ink); } }
+    .nav-item[aria-current="page"] { background: var(--c-sheet-sunk); color: var(--c-ink); }
+
+    .sidebar-foot { display: grid; gap: var(--s-1); padding-top: var(--s-2); border-top: var(--line) solid var(--c-rule); }
+    .theme-btn { justify-content: flex-start; width: 100%; }
+
+    .topbar, .bottomnav { display: none; }
+
+    .main { min-width: 0; padding: var(--s-5) var(--s-5) var(--s-8); }
+    .page { max-width: var(--content-max); margin: 0 auto; display: grid; gap: var(--s-4); }
+    .page:focus { outline: none; }
+    .page-head { display: grid; gap: var(--s-1); }
+    .page-head h1:focus { outline: none; }
+    .head-row { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-3); flex-wrap: wrap; }
+    .crumb { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 var(--s-1) 0 4px; margin-left: -4px; border: 0; background: transparent; color: var(--c-ink-2); font-size: var(--t-14); font-weight: var(--w-medium); border-radius: var(--r-2); justify-self: start; }
+    .crumb .od-icon { --od-icon-size: 18px; }
+    @media (hover: hover) { .crumb:hover { color: var(--c-ink); background: var(--c-sheet-hover); } }
+    .doc-title { font-family: var(--font-display); font-size: var(--t-32); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+
+    .linklike { background: none; border: 0; padding: 0; color: var(--c-action); font: inherit; text-decoration: underline; text-underline-offset: 3px; }
+    .linklike:hover { color: var(--c-action-hover); }
+
+    /* ---------- Upload ---------- */
+    .upload-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--s-3); align-items: start; }
+    .samples { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); margin-top: var(--s-2); font-size: var(--t-14); color: var(--c-ink-2); }
+    .spec { display: grid; }
+    .spec-sec { padding: var(--s-2) var(--s-3); display: grid; gap: var(--s-1); }
+    .spec-sec + .spec-sec { border-top: var(--line) solid var(--c-rule); }
+    .spec dl { display: grid; gap: 10px; }
+    .spec dl > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--s-1); font-size: var(--t-14); }
+    .spec dt { color: var(--c-ink-3); }
+    .spec dd { color: var(--c-ink); }
+    .recent { display: grid; gap: 2px; }
+    .recent button { display: grid; gap: 2px; width: 100%; text-align: left; padding: var(--s-1); margin: 0 calc(var(--s-1) * -1); border: 0; background: transparent; border-radius: var(--r-2); color: var(--c-ink); min-height: 44px; }
+    .recent button:hover { background: var(--c-sheet-hover); }
+    .recent .r-name { font-size: var(--t-14); font-weight: var(--w-medium); }
+
+    /* ---------- Lista ---------- */
+    .filters { display: grid; gap: var(--s-2); }
+    .filter-group { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: var(--s-2); }
+    .filter-chips { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+    .list-sheet { overflow: hidden; }
+    .list-foot { display: flex; justify-content: space-between; gap: var(--s-2); padding: 10px var(--s-2); border-top: var(--line) solid var(--c-rule); background: var(--c-sheet-sunk); font-size: var(--t-12); color: var(--c-ink-3); font-family: var(--font-mono); }
+    .empty { display: grid; justify-items: center; gap: var(--s-2); padding: var(--s-8) var(--s-3); text-align: center; }
+    .empty .glyph { width: 56px; height: 56px; display: grid; place-items: center; border: var(--line) dashed var(--c-rule-strong); border-radius: var(--r-2); color: var(--c-ink-3); }
+    .empty .glyph .od-icon { --od-icon-size: 26px; }
+    .empty p { max-width: 44ch; color: var(--c-ink-2); }
+    .status-cell { display: grid; gap: 6px; justify-items: start; }
+
+    /* ---------- Execução ---------- */
+    .run-grid, .result-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--s-3); align-items: start; }
+    .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); flex-wrap: wrap; padding: var(--s-2) var(--s-3); border-bottom: var(--line) solid var(--c-rule); }
+    .sheet-body { padding: var(--s-3); }
+    .poll { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: var(--t-12); color: var(--c-ink-3); }
+    .poll .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--c-progress); animation: pulse 1.5s ease-in-out infinite; }
+    .poll.is-off .pulse { background: var(--c-rule-strong); animation: none; }
+    .aside { display: grid; gap: var(--s-2); }
+    .facts { display: grid; }
+    .facts > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: var(--s-1); padding: 10px var(--s-3); border-bottom: var(--line) solid var(--c-rule); font-size: var(--t-14); }
+    .facts > div:last-child { border-bottom: 0; }
+    .facts dt { color: var(--c-ink-3); }
+    .facts dd { overflow-wrap: anywhere; }
+    .aside-actions { display: grid; gap: var(--s-1); }
+
+    /* ---------- Resultado ---------- */
+    .result-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-3); align-items: start; }
+    .badges { display: flex; flex-wrap: wrap; gap: var(--s-1); align-items: center; }
+    .summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .summary > div { padding: var(--s-2) var(--s-3); display: grid; gap: 6px; align-content: start; }
+    .summary > div + div { border-left: var(--line) solid var(--c-rule); }
+    .summary .big { font-family: var(--font-mono); font-size: var(--t-20); font-weight: var(--w-medium); }
+    .legend { display: flex; flex-wrap: wrap; gap: var(--s-2); font-size: var(--t-12); color: var(--c-ink-3); }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .legend i, .legend .sw { width: 14px; height: 14px; border-radius: 2px; border: 1px solid var(--c-rule-strong); background: var(--c-sheet); display: inline-block; }
+    .legend .sw.corr { background: var(--c-annot-bg); border: 1px dashed var(--c-annot-line); }
+    .rules { display: grid; gap: 10px; font-size: var(--t-14); }
+    .rules li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--s-1); align-items: start; }
+    .rules .od-icon { --od-icon-size: 18px; margin-top: 1px; }
+    .rules .ok { color: var(--c-success); }
+    .rules .bad { color: var(--c-danger); }
+    .flash { animation: flash 900ms var(--ease-out); }
+    @keyframes flash { 0% { background: var(--c-progress-bg); } 100% { background: transparent; } }
+
+    /* ---------- Revisão ---------- */
+    .review-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-3); align-items: start; }
+    .pane-original { position: sticky; top: var(--s-3); max-height: calc(100vh - 48px); display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
+    .orig-scroll { overflow-y: auto; padding: var(--s-2) 0 var(--s-4); }
+    .orig-lines { counter-reset: ln; font-family: var(--font-display); font-size: var(--t-16); line-height: 1.7; color: var(--c-ink); }
+    .orig-lines li { display: grid; grid-template-columns: 48px minmax(0, 1fr); padding-right: var(--s-3); scroll-margin: 96px; }
+    .orig-lines li::before { counter-increment: ln; content: counter(ln); font-family: var(--font-mono); font-size: 11px; color: var(--c-ink-3); text-align: right; padding-right: 14px; padding-top: 5px; border-right: var(--line) solid var(--c-rule); margin-right: 14px; }
+    .orig-lines li.is-blank { min-height: 1.7em; }
+    .orig-lines li.is-heading { font-weight: var(--w-medium); }
+    .orig-lines li.is-target { background: var(--c-progress-bg); }
+    .orig-lines mark { background: var(--c-highlight); color: inherit; padding: 0 2px; border-radius: 2px; box-shadow: inset 0 -2px 0 var(--c-warning-line); }
+    .pane-form { display: grid; }
+    .form-errors { padding: var(--s-2) var(--s-3) 0; display: grid; gap: var(--s-1); }
+    .form-actions {
+      position: sticky; bottom: 0; z-index: 2;
+      display: flex; justify-content: space-between; gap: var(--s-1); flex-wrap: wrap;
+      padding: var(--s-2) var(--s-3); background: var(--c-sheet-sunk); border-top: var(--line) solid var(--c-rule);
+      border-radius: 0 0 var(--r-1) var(--r-1);
+    }
+    .form-actions .hint { font-size: var(--t-12); color: var(--c-ink-3); align-self: center; font-family: var(--font-mono); }
+    .review-tabs { display: none; }
+    .ro-block { padding: var(--s-2) var(--s-3); border-bottom: var(--line) solid var(--c-rule); display: grid; gap: var(--s-1); }
+
+    /* ---------- Final ---------- */
+    .final-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-3); padding: var(--s-4); align-items: start; }
+    .quote { border-left: 0; padding: var(--s-2) var(--s-3); background: var(--c-sheet-sunk); border: var(--line) solid var(--c-rule); border-radius: var(--r-2); font-family: var(--font-display); font-size: var(--t-18); line-height: 1.5; }
+    .quote-by { margin-top: var(--s-1); font-family: var(--font-mono); font-size: var(--t-12); color: var(--c-ink-3); }
+    .todo { display: grid; gap: var(--s-1); font-size: var(--t-14); }
+    .todo li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: var(--s-1); }
+    .todo li::before { content: "→"; font-family: var(--font-mono); color: var(--c-ink-3); }
+    details.muted-data > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-2) var(--s-3); font-weight: var(--w-semi); min-height: 44px; }
+    details.muted-data > summary::-webkit-details-marker { display: none; }
+    details.muted-data > summary .od-icon { transition: transform var(--m-fast) var(--ease-out); }
+    details.muted-data[open] > summary .od-icon { transform: rotate(180deg); }
+    details.muted-data .xf { opacity: 0.72; }
+
+    /* =========================================================
+       Responsivo
+       ========================================================= */
+    @media (max-width: 1100px) {
+      .run-grid, .result-grid, .upload-grid { grid-template-columns: minmax(0, 1fr); }
+      .main { padding: var(--s-4) var(--s-3) var(--s-8); }
+    }
+    @media (max-width: 960px) {
+      .review-split { grid-template-columns: minmax(0, 1fr); }
+      .review-tabs { display: grid; position: sticky; top: 56px; z-index: 5; }
+      .pane-original { position: static; max-height: none; }
+      .review-split[data-tab="campos"] .pane-original { display: none; }
+      .review-split[data-tab="original"] .pane-form { display: none; }
+    }
+    @media (max-width: 860px) {
+      .app { grid-template-columns: minmax(0, 1fr); }
+      .sidebar { display: none; }
+      .topbar {
+        display: flex; align-items: center; justify-content: space-between; gap: var(--s-2);
+        position: sticky; top: 0; z-index: 20; height: 56px; padding: 0 var(--s-1) 0 var(--s-2);
+        background: var(--c-sheet); border-bottom: var(--line) solid var(--c-rule);
+      }
+      .topbar .brand-name { font-size: var(--t-20); }
+      .bottomnav {
+        display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+        height: calc(var(--bottomnav-h) + env(safe-area-inset-bottom, 0px));
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+        background: var(--c-sheet); border-top: var(--line) solid var(--c-rule);
+      }
+      .bn-item { display: grid; justify-items: center; align-content: center; gap: 2px; border: 0; background: transparent; color: var(--c-ink-3); font-size: var(--t-12); font-weight: var(--w-medium); min-height: var(--tap); position: relative; }
+      .bn-item .od-icon { --od-icon-size: 22px; }
+      .bn-item[aria-current="page"] { color: var(--c-ink); }
+      .bn-item[aria-current="page"]::before { content: ""; position: absolute; top: 0; left: 30%; right: 30%; height: 3px; background: var(--c-ink); border-radius: 0 0 2px 2px; }
+      .bn-item .count { position: absolute; top: 6px; left: calc(50% + 8px); font-family: var(--font-mono); font-size: 10px; padding: 0 5px; border-radius: var(--r-pill); background: var(--c-warning-bg); color: var(--c-warning); border: 1px solid var(--c-warning-line); }
+      .main { padding: var(--s-3) var(--s-2) calc(var(--bottomnav-h) + var(--s-4) + env(safe-area-inset-bottom, 0px)); }
+      .toast-region { right: var(--s-2); left: var(--s-2); width: auto; bottom: calc(var(--bottomnav-h) + var(--s-2) + env(safe-area-inset-bottom, 0px)); }
+      .page { gap: var(--s-3); }
+      .t-title { font-size: 1.75rem; }
+      .doc-title { font-size: var(--t-24); }
+      .head-row > .btn { width: 100%; }
+
+      .filter-group { grid-template-columns: minmax(0, 1fr); gap: var(--s-1); }
+      .filter-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 calc(var(--s-2) * -1); padding: 0 var(--s-2) 4px; }
+      .filter-chips::-webkit-scrollbar { display: none; }
+      .filter-chips > * { flex: none; }
+
+      /* tabela vira lista de linhas */
+      .table thead { display: none; }
+      .table, .table tbody, .table tr, .table td { display: block; width: 100%; }
+      .table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-2); padding: var(--s-2); border-bottom: var(--line) solid var(--c-rule); }
+      .table tbody tr:last-child { border-bottom: 0; }
+      .table tbody td { padding: 0; border: 0; }
+      .table td.c-name { grid-column: 1 / -1; }
+      .table td.c-type { grid-column: 1; }
+      .table td.c-date { grid-column: 2; grid-row: 2; text-align: right; font-size: var(--t-12); font-family: var(--font-mono); align-self: center; }
+      .table td.c-status { grid-column: 1 / -1; }
+      .status-cell { grid-auto-flow: column; justify-content: space-between; align-items: center; }
+      .row-link { min-height: var(--tap); align-content: center; }
+
+      .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .summary > div:nth-child(3) { border-left: 0; }
+      .summary > div:nth-child(n+3) { border-top: var(--line) solid var(--c-rule); }
+      .result-head, .final-card { grid-template-columns: minmax(0, 1fr); }
+      .result-head .stamp, .final-card .stamp { justify-self: start; order: -1; }
+      .final-card { padding: var(--s-3) var(--s-2); }
+      .xf { grid-template-columns: minmax(0, 1fr); padding: 12px var(--s-2); gap: 2px; }
+      .xf-note { grid-column: 1; }
+      .sheet-head, .sheet-body, .f-row, .ro-block, .form-errors, .facts > div, .spec-sec { padding-left: var(--s-2); padding-right: var(--s-2); }
+      .form-actions { padding: var(--s-1) var(--s-2); bottom: calc(var(--bottomnav-h) + env(safe-area-inset-bottom, 0px)); }
+      .form-actions .btn { flex: 1 1 0; }
+      .form-actions .hint { display: none; }
+      .orig-lines li { grid-template-columns: 36px minmax(0, 1fr); padding-right: var(--s-2); }
+      .orig-lines li::before { padding-right: 8px; margin-right: 10px; }
+      .dropzone { min-height: 280px; padding: var(--s-4) var(--s-2); }
+      .dz-title { font-size: var(--t-20); }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">Pular para o conteúdo</a>
+
+  <div class="app">
+    <aside class="sidebar" aria-label="Navegação principal">
+      <a class="brand" href="#" data-action="nav" data-view="upload" aria-label="Dokus — início">
+        <span class="brand-mark" aria-hidden="true">Dk</span>
+        <span><span class="brand-name">Dokus</span><span class="brand-tag">mesa de análise</span></span>
+      </a>
+      <nav class="nav" id="side-nav"></nav>
+      <div class="sidebar-foot">
+        <button type="button" class="btn btn-ghost theme-btn" data-action="theme" aria-pressed="false">
+          <span class="theme-ico"></span><span class="theme-label">Tema escuro</span>
+        </button>
+      </div>
+    </aside>
+
+    <header class="topbar">
+      <a class="brand" href="#" data-action="nav" data-view="upload" aria-label="Dokus — início">
+        <span class="brand-mark" aria-hidden="true">Dk</span>
+        <span class="brand-name">Dokus</span>
+      </a>
+      <button type="button" class="btn btn-ghost btn-icon" data-action="theme" aria-pressed="false" aria-label="Tema escuro">
+        <span class="theme-ico"></span>
+      </button>
+    </header>
+
+    <main class="main" id="main" tabindex="-1">
+      <div id="view"></div>
+    </main>
+
+    <nav class="bottomnav" id="bottom-nav" aria-label="Navegação principal"></nav>
+  </div>
+
+  <div class="toast-region" id="toasts" aria-live="polite" aria-atomic="false"></div>
+  <p class="sr-only" id="announcer" aria-live="polite"></p>
+
+  <dialog class="dlg" id="dlg-reject" aria-labelledby="dlg-reject-title">
+    <div class="dlg-head">
+      <p class="t-label">Revisão humana</p>
+      <h2 class="t-section" id="dlg-reject-title">Rejeitar este documento?</h2>
+      <p class="ink-2 t-caption">Os dados extraídos não serão usados e a execução termina como <strong>rejeitada</strong>. Essa decisão fica registrada com o seu motivo.</p>
+    </div>
+    <div class="dlg-body">
+      <div class="od-field" style="--od-gap: 6px">
+        <label class="f-label" for="reject-reason"><span>Motivo da rejeição</span><span class="req">obrigatório</span></label>
+        <textarea class="f-textarea" id="reject-reason" aria-describedby="reject-help reject-err"></textarea>
+        <p class="f-help" id="reject-help">Ex.: documento duplicado, versão desatualizada, ilegível.</p>
+        <p class="f-error" id="reject-err" hidden></p>
+      </div>
+    </div>
+    <div class="dlg-foot">
+      <button type="button" class="btn btn-secondary" data-action="reject-cancel">Voltar à revisão</button>
+      <button type="button" class="btn btn-danger" data-action="reject-confirm">
+        <span class="btn-spin" aria-hidden="true"><i data-icon="loader"></i></span><span>Rejeitar documento</span>
+      </button>
+    </div>
+  </dialog>
+
+  <script>/* Dokus — família única de ícones: traço 1.75, cantos arredondados, viewBox 24. */
+(function () {
+  const P = {
+    upload: '<path d="M12 15V4"/><path d="m7 9 5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
+    file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
+    fileText: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6"/><path d="M9 17h4"/>',
+    list: '<path d="M9 6h11"/><path d="M9 12h11"/><path d="M9 18h11"/><path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    x: '<path d="M6 6l12 12"/><path d="M18 6 6 18"/>',
+    alert: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4"/><path d="M12 17.2h.01"/>',
+    alertCircle: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.3h.01"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.8h.01"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    circle: '<circle cx="12" cy="12" r="8"/>',
+    dot: '<circle cx="12" cy="12" r="3.5"/>',
+    loader: '<path d="M12 3a9 9 0 1 0 9 9"/>',
+    retry: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
+    user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+    flag: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
+    pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+    lock: '<rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    arrowLeft: '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>',
+    arrowRight: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+    chevronRight: '<path d="m9 6 6 6-6 6"/>',
+    chevronDown: '<path d="m6 9 6 6 6-6"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2"/><path d="M12 19.5v2"/><path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/><path d="M2.5 12h2"/><path d="M19.5 12h2"/><path d="m4.9 19.1 1.4-1.4"/><path d="m17.7 6.3 1.4-1.4"/>',
+    moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+    filter: '<path d="M4 5h16"/><path d="M7 12h10"/><path d="M10 19h4"/>',
+    copy: '<rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/>',
+    download: '<path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/>',
+    split: '<rect x="3.5" y="4" width="17" height="16" rx="1.5"/><path d="M12 4v16"/>',
+    stamp: '<path d="M9 13V9.5a3 3 0 1 1 6 0V13"/><path d="M5 13h14v3H5z"/><path d="M6 20h12"/>',
+    receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6"/><path d="M9 12h6"/>',
+    signature: '<path d="M4 18c3-6 5-9 6.5-9S11 14 12.5 14 15 11 16 11s1 3 4 3"/><path d="M4 21h16"/>',
+    briefcase: '<rect x="3.5" y="7" width="17" height="12" rx="1.5"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7"/><path d="M3.5 12h17"/>',
+    question: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4"/><path d="M12 16.8h.01"/>',
+    minus: '<path d="M6 12h12"/>',
+    ban: '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
+    refresh: '<path d="M4 12a8 8 0 0 1 14-5.3L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-14 5.3L4 15"/><path d="M4 20v-5h5"/>'
+  };
+
+  function icon(name, extraClass) {
+    const body = P[name] || P.circle;
+    const cls = 'od-icon' + (extraClass ? ' ' + extraClass : '');
+    return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
+  }
+
+  /* Substitui <i data-icon="nome"></i> por SVG. Seguro para chamar várias vezes. */
+  function hydrateIcons(root) {
+    (root || document).querySelectorAll('i[data-icon]').forEach((el) => {
+      const tpl = document.createElement('template');
+      tpl.innerHTML = icon(el.dataset.icon, el.className);
+      el.replaceWith(tpl.content.firstElementChild);
+    });
+  }
+
+  window.DokusIcons = { icon, hydrateIcons };
+})();
+</script>
+  <script>/* =========================================================
+   Dokus — protótipo navegável
+   Dados simulados no navegador. O "backend" é um motor local
+   que avança o pipeline a cada consulta (polling de 1,5 s).
+   ========================================================= */
+(function () {
+  'use strict';
+
+  const I = (n, c) => window.DokusIcons.icon(n, c);
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const POLL_MS = 1500;
+  const MAX_BYTES = 10 * 1024 * 1024;
+
+  /* ---------- formatação ---------- */
+  const pad = (n) => String(n).padStart(2, '0');
+  const fmtDate = (d) => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  const fmtDateTime = (d) => `${fmtDate(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const fmtTime = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const fmtDur = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' s';
+  const fmtSize = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+  const fmtMoney = (n) => 'R$ ' + n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pct = (v) => Math.round(v * 100) + '%';
+  const D = (y, m, d, h, mi, s) => new Date(y, m - 1, d, h || 0, mi || 0, s || 0);
+  const rid = (p) => p + '_' + Math.random().toString(36).slice(2, 8).toUpperCase();
+
+  /* ---------- validação determinística ---------- */
+  function isCNPJ(s) {
+    const d = String(s || '').replace(/\D/g, '');
+    if (d.length !== 14 || /^(\d)\1+$/.test(d)) return false;
+    const calc = (base, w) => { const r = base.split('').reduce((a, x, i) => a + Number(x) * w[i], 0) % 11; return r < 2 ? 0 : 11 - r; };
+    const w1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const d1 = calc(d.slice(0, 12), w1);
+    const d2 = calc(d.slice(0, 12) + d1, [6].concat(w1));
+    return d.slice(12) === `${d1}${d2}`;
+  }
+  function parseDate(s) {
+    const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(s || '').trim());
+    if (!m) return null;
+    const dt = new Date(+m[3], +m[2] - 1, +m[1]);
+    return dt.getDate() === +m[1] && dt.getMonth() === +m[2] - 1 ? dt : null;
+  }
+  function parseMoney(s) {
+    const t = String(s || '').trim();
+    if (!/^R\$\s?\d{1,3}(\.\d{3})*,\d{2}$/.test(t)) return null;
+    return Number(t.replace(/^R\$\s?/, '').replace(/\./g, '').replace(',', '.'));
+  }
+
+  /* ---------- tipos, status e esquemas ---------- */
+  const TYPES = {
+    fatura: { label: 'Fatura', code: 'FAT' },
+    contrato: { label: 'Contrato', code: 'CTR' },
+    proposta: { label: 'Proposta', code: 'PRP' },
+    desconhecido: { label: 'Desconhecido', code: '???' }
+  };
+  const STATUS = {
+    processando: { label: 'Em andamento', tone: 'progress', icon: 'loader' },
+    revisao: { label: 'Aguardando revisão', tone: 'warning', icon: 'user' },
+    concluido: { label: 'Concluído', tone: 'success', icon: 'check' },
+    rejeitado: { label: 'Rejeitado', tone: 'neutral', icon: 'ban' },
+    falhou: { label: 'Falhou', tone: 'danger', icon: 'alertCircle' }
+  };
+  const SCHEMA = {
+    fatura: [
+      { key: 'fornecedor', label: 'Fornecedor', kind: 'text' },
+      { key: 'cnpj', label: 'CNPJ do fornecedor', kind: 'cnpj' },
+      { key: 'numero', label: 'Número da nota', kind: 'text' },
+      { key: 'emissao', label: 'Emissão', kind: 'date' },
+      { key: 'vencimento', label: 'Vencimento', kind: 'date' },
+      { key: 'valor_total', label: 'Valor total', kind: 'money' },
+      { key: 'itens', label: 'Itens', kind: 'items' }
+    ],
+    contrato: [
+      { key: 'contratante', label: 'Contratante', kind: 'text' },
+      { key: 'contratante_cnpj', label: 'CNPJ da contratante', kind: 'cnpj' },
+      { key: 'contratada', label: 'Contratada', kind: 'text' },
+      { key: 'contratada_cnpj', label: 'CNPJ da contratada', kind: 'cnpj' },
+      { key: 'vigencia_inicio', label: 'Vigência — início', kind: 'date' },
+      { key: 'vigencia_fim', label: 'Vigência — fim', kind: 'date' },
+      { key: 'valor', label: 'Valor mensal', kind: 'money' },
+      { key: 'clausulas', label: 'Cláusulas-chave', kind: 'list' }
+    ],
+    proposta: [
+      { key: 'cliente', label: 'Cliente', kind: 'text' },
+      { key: 'emissao', label: 'Data da proposta', kind: 'date' },
+      { key: 'escopo', label: 'Escopo', kind: 'prose' },
+      { key: 'preco', label: 'Preço', kind: 'money' },
+      { key: 'validade', label: 'Validade', kind: 'date' },
+      { key: 'pagamento', label: 'Condições de pagamento', kind: 'text' }
+    ]
+  };
+  const RULES = {
+    fatura: [
+      { label: 'Campos obrigatórios presentes', keys: ['fornecedor', 'numero'] },
+      { label: 'CNPJ com dígitos verificadores válidos', keys: ['cnpj'] },
+      { label: 'Datas no formato dd/mm/aaaa', keys: ['emissao'] },
+      { label: 'Vencimento posterior à emissão', keys: ['vencimento'] },
+      { label: 'Soma dos itens igual ao valor total', keys: ['valor_total'] }
+    ],
+    contrato: [
+      { label: 'Partes identificadas', keys: ['contratante', 'contratada'] },
+      { label: 'CNPJ das partes com dígitos válidos', keys: ['contratante_cnpj', 'contratada_cnpj'] },
+      { label: 'Datas no formato dd/mm/aaaa', keys: ['vigencia_inicio'] },
+      { label: 'Fim da vigência posterior ao início', keys: ['vigencia_fim'] },
+      { label: 'Valor mensal bem formado', keys: ['valor'] }
+    ],
+    proposta: [
+      { label: 'Cliente e escopo presentes', keys: ['cliente', 'escopo', 'pagamento'] },
+      { label: 'Datas no formato dd/mm/aaaa', keys: ['emissao'] },
+      { label: 'Validade posterior à data da proposta', keys: ['validade'] },
+      { label: 'Preço bem formado', keys: ['preco'] }
+    ]
+  };
+
+  function validate(type, data) {
+    const errors = {};
+    const schema = SCHEMA[type] || [];
+    schema.forEach((f) => {
+      const v = data[f.key];
+      if (f.kind === 'items' || f.kind === 'list') return;
+      if (!String(v || '').trim()) { errors[f.key] = 'Campo obrigatório: não foi encontrado. Preencha conforme o original.'; return; }
+      if (f.kind === 'cnpj' && !isCNPJ(v)) errors[f.key] = 'CNPJ inválido: os dígitos verificadores não conferem. Confira os dois últimos dígitos no original.';
+      if (f.kind === 'date' && !parseDate(v)) errors[f.key] = 'Data inválida. Use o formato dd/mm/aaaa, por exemplo 31/01/2028.';
+      if (f.kind === 'money' && parseMoney(v) == null) errors[f.key] = 'Valor em formato inválido. Use R$ 0.000,00, com vírgula nos centavos.';
+    });
+    if (type === 'contrato' && !errors.vigencia_inicio && !errors.vigencia_fim) {
+      const a = parseDate(data.vigencia_inicio), b = parseDate(data.vigencia_fim);
+      if (b <= a) errors.vigencia_fim = `A data final é anterior ao início da vigência (${data.vigencia_inicio}). Confira a cláusula de vigência.`;
+    }
+    if (type === 'fatura') {
+      if (!errors.emissao && !errors.vencimento && parseDate(data.vencimento) < parseDate(data.emissao)) errors.vencimento = `Vencimento anterior à emissão (${data.emissao}).`;
+      if (!errors.valor_total && Array.isArray(data.itens)) {
+        const sum = Math.round(data.itens.reduce((a, it) => a + it.qtd * it.unit, 0) * 100) / 100;
+        if (Math.abs(sum - parseMoney(data.valor_total)) > 0.005) errors.valor_total = `A soma dos itens (${fmtMoney(sum)}) difere do valor total informado.`;
+      }
+    }
+    if (type === 'proposta' && !errors.emissao && !errors.validade && parseDate(data.validade) <= parseDate(data.emissao)) {
+      errors.validade = `A validade termina antes da data da proposta (${data.emissao}).`;
+    }
+    const rules = (RULES[type] || []).map((r) => ({ label: r.label, ok: r.keys.every((k) => !errors[k]) }));
+    return { errors, rules };
+  }
+
+  /* ---------- conteúdo dos documentos ---------- */
+  const SRC = {
+    atlas: [
+      'CONTRATO DE PRESTAÇÃO DE SERVIÇOS DE TECNOLOGIA Nº 118/2026', '',
+      'CONTRATANTE: [[contratante:ATLAS ENGENHARIA S.A.]], inscrita no CNPJ sob o nº [[contratante_cnpj:48.291.736/0001-92]], com sede na Av. Paulista, 1.842, São Paulo/SP.',
+      'CONTRATADA: [[contratada:LUME TECNOLOGIA DA INFORMAÇÃO LTDA.]], inscrita no CNPJ sob o nº [[contratada_cnpj:63.028.491/0001-07]], com sede na Rua Padre Chagas, 410, Porto Alegre/RS.', '',
+      'CLÁUSULA 1ª — DO OBJETO',
+      '1.1. Prestação de serviços de suporte e manutenção evolutiva do sistema de gestão de obras da CONTRATANTE.', '',
+      'CLÁUSULA 2ª — DA VIGÊNCIA',
+      '2.1. O presente contrato vigora de [[vigencia_inicio:01/02/2027]] a [[vigencia_fim:31/01/2028]], podendo ser prorrogado por termo aditivo.', '',
+      'CLÁUSULA 3ª — DO VALOR E DO REAJUSTE',
+      '3.1. Pelos serviços, a CONTRATANTE pagará o valor mensal de [[valor:R$ 18.500,00]] (dezoito mil e quinhentos reais).',
+      '3.2. O valor será reajustado anualmente pelo IPCA, na data de aniversário do contrato.', '',
+      'CLÁUSULA 4ª — DA RESCISÃO',
+      '4.1. Qualquer das partes poderá rescindir este contrato mediante aviso prévio de 60 (sessenta) dias.',
+      '4.2. O atraso superior a 10 (dez) dias úteis no pagamento sujeita a CONTRATANTE a multa de 2% sobre o valor mensal.', '',
+      'CLÁUSULA 5ª — DA CONFIDENCIALIDADE',
+      '5.1. As partes manterão sigilo sobre as informações trocadas por 5 (cinco) anos após o término deste contrato.', '',
+      'São Paulo, 14 de dezembro de 2026.'
+    ],
+    energia: [
+      'ELÉTRICA VALE NORTE S.A. — NOTA FISCAL / CONTA DE ENERGIA', '',
+      'CNPJ [[cnpj:27.561.084/0001-99]] · Nota nº [[numero:2291-B]]',
+      'Emissão: [[emissao:05/12/2026]] · Vencimento: [[vencimento:20/12/2026]]', '',
+      'Consumo ativo — 3.482 kWh ........................ R$ 2.785,60',
+      'Bandeira tarifária amarela ....................... R$ 65,30',
+      'Contribuição de iluminação pública ............... R$ 38,10', '',
+      'TOTAL A PAGAR ................................. [[valor_total:R$ 2.889,00]]'
+    ]
+  };
+
+  const DATA = {
+    papelaria: () => ({
+      fornecedor: 'Papelaria Sul Comércio de Materiais Ltda.', cnpj: '19.384.627/0001-11', numero: '004.571',
+      emissao: '15/12/2026', vencimento: '14/01/2027', valor_total: 'R$ 3.616,20',
+      itens: [
+        { desc: 'Papel sulfite A4 75 g/m² (caixa com 10 resmas)', qtd: 6, unit: 289.9 },
+        { desc: 'Toner compatível HP 58A', qtd: 4, unit: 342.5 },
+        { desc: 'Pasta suspensa kraft (pacote com 50)', qtd: 3, unit: 118 },
+        { desc: 'Etiqueta adesiva A4 (caixa com 100 folhas)', qtd: 2, unit: 76.4 }
+      ]
+    }),
+    atlas: () => ({
+      contratante: 'Atlas Engenharia S.A.', contratante_cnpj: '48.291.736/0001-92',
+      contratada: 'Lume Tecnologia da Informação Ltda.', contratada_cnpj: '63.028.491/0001-70',
+      vigencia_inicio: '01/02/2027', vigencia_fim: '31/01/2026', valor: 'R$ 18.500,00',
+      clausulas: [
+        'Objeto: suporte e manutenção evolutiva do sistema de gestão de obras.',
+        'Reajuste anual pelo IPCA na data de aniversário do contrato.',
+        'Rescisão por qualquer das partes com aviso prévio de 60 dias.',
+        'Multa de 2% sobre o valor mensal por atraso superior a 10 dias úteis.',
+        'Confidencialidade por 5 anos após o término.'
+      ]
+    }),
+    galpao: () => ({
+      contratante: 'Cajamar Armazéns Gerais Ltda.', contratante_cnpj: '81.736.452/0001-38',
+      contratada: 'Rota Sul Distribuidora Ltda.', contratada_cnpj: '34.902.715/0001-51',
+      vigencia_inicio: '01/01/2027', vigencia_fim: '31/12/2029', valor: 'R$ 62.400,00',
+      clausulas: [
+        'Objeto: locação de galpão logístico de 4.800 m² com docas.',
+        'Reajuste anual pelo IGP-M.',
+        'Garantia por seguro-fiança equivalente a 3 aluguéis.',
+        'Benfeitorias dependem de autorização por escrito.'
+      ]
+    }),
+    orbita: () => ({
+      cliente: 'Órbita Logística S.A.', emissao: '16/12/2026',
+      escopo: 'Implantação de portal de rastreio de cargas integrado ao ERP do cliente, em 3 fases ao longo de 12 semanas.',
+      preco: 'R$ 146.000,00', validade: '15/01/2027', pagamento: '30% na assinatura, 40% na entrega da fase 2 e 30% no aceite final'
+    }),
+    energia: () => ({
+      fornecedor: 'Elétrica Vale Norte S.A.', cnpj: '27.561.084/0001-99', numero: '2291-B',
+      emissao: '05/12/2026', vencimento: '20/12/2026', valor_total: 'R$ 2.898,00',
+      itens: [
+        { desc: 'Consumo ativo — 3.482 kWh', qtd: 1, unit: 2785.6 },
+        { desc: 'Bandeira tarifária amarela', qtd: 1, unit: 65.3 },
+        { desc: 'Contribuição de iluminação pública', qtd: 1, unit: 38.1 }
+      ]
+    })
+  };
+
+  const STEP_DEF = [
+    { key: 'classificar', label: 'Classificar' },
+    { key: 'extrair', label: 'Extrair' },
+    { key: 'validar', label: 'Validar' },
+    { key: 'revisao', label: 'Revisão humana' },
+    { key: 'finalizar', label: 'Finalizar' }
+  ];
+  const baseSteps = () => STEP_DEF.map((s) => ({ key: s.key, label: s.label, state: 'pending' }));
+  const S = (key, state, note, at, dur) => {
+    const def = STEP_DEF.find((s) => s.key === key) || { label: 'Nova tentativa' };
+    return { key, label: key === 'retry' ? 'Nova tentativa' : def.label, kind: key === 'retry' ? 'retry' : undefined, state, note, at, dur };
+  };
+
+  /* ---------- documentos de partida ---------- */
+  const T0 = Date.now() - 9000;
+  const docs = [
+    {
+      id: 'doc_K7M2QX', run: 'run_8F2Q1D', name: 'contrato-locacao-galpao-cajamar.pdf', size: 1468006, ext: 'pdf',
+      created: new Date(T0), type: 'contrato', classified: true, confidence: 0.93, status: 'processando',
+      data: DATA.galpao(), corrections: {}, errors: {},
+      steps: [S('classificar', 'done', 'Contrato · confiança 93%', new Date(T0 + 2000), 1900), Object.assign(S('extrair', 'active', null, new Date(T0 + 4000)), { started: new Date(T0 + 4000) }), S('validar', 'pending'), S('revisao', 'pending'), S('finalizar', 'pending')]
+    },
+    {
+      id: 'doc_P4R8WN', run: 'run_3H9ZKA', name: 'contrato-prestacao-servicos-atlas-lume.pdf', size: 612352, ext: 'pdf',
+      created: D(2026, 12, 23, 8, 52, 11), type: 'contrato', classified: true, confidence: 0.91, status: 'revisao',
+      data: DATA.atlas(), source: SRC.atlas, corrections: {}, errors: {},
+      steps: [
+        S('classificar', 'done', 'Contrato · confiança 91%', D(2026, 12, 23, 8, 52, 13), 1700),
+        S('extrair', 'done', '8 campos extraídos', D(2026, 12, 23, 8, 52, 18), 4600),
+        S('validar', 'failed', '2 regras falharam: CNPJ da contratada e fim da vigência.', D(2026, 12, 23, 8, 52, 19), 400),
+        S('retry', 'failed', 'Nova extração retornou os mesmos 2 erros.', D(2026, 12, 23, 8, 52, 26), 6200),
+        S('revisao', 'waiting', 'Fluxo pausado desde 08:52:26.', D(2026, 12, 23, 8, 52, 26)),
+        S('finalizar', 'pending')
+      ]
+    },
+    {
+      id: 'doc_B2N6TC', run: 'run_7Y4MPE', name: 'nf-004571-papelaria-sul.pdf', size: 184320, ext: 'pdf',
+      created: D(2026, 12, 22, 16, 40, 2), type: 'fatura', classified: true, confidence: 0.96, status: 'concluido',
+      data: DATA.papelaria(), corrections: {}, errors: {}, finishedAt: D(2026, 12, 22, 16, 40, 14),
+      steps: [
+        S('classificar', 'done', 'Fatura · confiança 96%', D(2026, 12, 22, 16, 40, 4), 1500),
+        S('extrair', 'done', '7 campos e 4 itens extraídos', D(2026, 12, 22, 16, 40, 9), 4800),
+        S('validar', 'done', '5 regras aprovadas', D(2026, 12, 22, 16, 40, 10), 300),
+        S('revisao', 'skipped', 'Não necessária'),
+        S('finalizar', 'done', 'Resultado gravado', D(2026, 12, 22, 16, 40, 14), 600)
+      ]
+    },
+    {
+      id: 'doc_H9J3LV', run: 'run_2C6RWT', name: 'proposta-comercial-orbita-q1-2027.txt', size: 9830, ext: 'txt',
+      created: D(2026, 12, 21, 11, 5, 40), type: 'proposta', classified: true, confidence: 0.88, status: 'concluido',
+      data: DATA.orbita(), errors: {}, finishedAt: D(2026, 12, 21, 11, 32, 9),
+      corrections: { validade: { was: '15/01/2026', by: 'Marina Duarte', at: D(2026, 12, 21, 11, 32, 4) } },
+      steps: [
+        S('classificar', 'done', 'Proposta · confiança 88%', D(2026, 12, 21, 11, 5, 42), 1300),
+        S('extrair', 'done', '6 campos extraídos', D(2026, 12, 21, 11, 5, 46), 3700),
+        S('validar', 'failed', '1 regra falhou: validade anterior à data da proposta.', D(2026, 12, 21, 11, 5, 46), 300),
+        S('retry', 'failed', 'Nova extração retornou o mesmo erro.', D(2026, 12, 21, 11, 5, 52), 5400),
+        S('revisao', 'done', 'Aprovada com 1 correção por Marina Duarte.', D(2026, 12, 21, 11, 32, 4)),
+        S('finalizar', 'done', 'Resultado gravado', D(2026, 12, 21, 11, 32, 9), 500)
+      ]
+    },
+    {
+      id: 'doc_Z5F1QM', run: 'run_9K2DXS', name: 'ata-reuniao-condominio-novembro.txt', size: 6144, ext: 'txt',
+      created: D(2026, 12, 20, 19, 22, 31), type: 'desconhecido', classified: true, confidence: 0.41, status: 'falhou',
+      data: {}, corrections: {}, errors: {},
+      failure: { step: 'Extrair', code: 'ERR_TIPO_NAO_SUPORTADO', message: 'O documento foi classificado como desconhecido (confiança 41%). Não existe esquema de extração para esse tipo, então o fluxo não pôde continuar.' },
+      steps: [
+        S('classificar', 'done', 'Desconhecido · confiança 41%', D(2026, 12, 20, 19, 22, 33), 1600),
+        S('extrair', 'failed', 'Sem esquema de extração para o tipo “desconhecido”.', D(2026, 12, 20, 19, 22, 33), 100),
+        S('validar', 'skipped', 'Não executada'), S('revisao', 'skipped', 'Não executada'), S('finalizar', 'skipped', 'Não executada')
+      ]
+    },
+    {
+      id: 'doc_W3E7GA', run: 'run_5T8NHB', name: 'fatura-energia-novembro-2026.pdf', size: 241664, ext: 'pdf',
+      created: D(2026, 12, 19, 10, 3, 12), type: 'fatura', classified: true, confidence: 0.94, status: 'rejeitado',
+      data: DATA.energia(), source: SRC.energia, corrections: {}, errors: {},
+      rejection: { reason: 'Documento duplicado: esta conta já foi lançada pela NF 2291 enviada em 12/12. Não processar de novo.', by: 'Rafael Moura', at: D(2026, 12, 19, 10, 41, 50) },
+      steps: [
+        S('classificar', 'done', 'Fatura · confiança 94%', D(2026, 12, 19, 10, 3, 14), 1400),
+        S('extrair', 'done', '6 campos e 3 itens extraídos', D(2026, 12, 19, 10, 3, 19), 4500),
+        S('validar', 'failed', '1 regra falhou: soma dos itens difere do valor total.', D(2026, 12, 19, 10, 3, 19), 300),
+        S('retry', 'failed', 'Nova extração retornou o mesmo erro.', D(2026, 12, 19, 10, 3, 25), 5800),
+        S('revisao', 'done', 'Decisão: rejeitar, por Rafael Moura.', D(2026, 12, 19, 10, 41, 50)),
+        S('finalizar', 'skipped', 'Não executada')
+      ]
+    }
+  ];
+  docs.forEach((d) => { d.queue = []; d.errors = d.type in SCHEMA ? validate(d.type, d.data).errors : {}; });
+  // o contrato em andamento continua de onde parou
+  queueFrom(docs[0], 'extrair');
+
+  /* ---------- estado da interface ---------- */
+  const state = {
+    view: 'upload', docId: null,
+    filters: { type: 'todos', status: 'todos' },
+    listLoading: false,
+    upload: { state: 'idle', file: null, progress: 0, error: null, timer: null },
+    reviewTab: 'campos',
+    drafts: {},
+    shownErrors: {}
+  };
+  let dragDepth = 0;
+  const byId = (id) => docs.find((d) => d.id === id);
+  const curDoc = () => byId(state.docId);
+
+  /* =========================================================
+     Motor do pipeline (simula o backend + polling)
+     ========================================================= */
+  function stepOf(doc, key) { return doc.steps.find((s) => s.key === key); }
+  function setStep(doc, key, st, note, label) {
+    const s = stepOf(doc, key); if (!s) return;
+    const now = new Date();
+    if (st === 'active') { s.started = now; s.at = now; }
+    if ((st === 'done' || st === 'failed') && s.started) s.dur = now - s.started;
+    if (st !== 'pending' && st !== 'active') s.at = s.at || now;
+    if (st === 'done' || st === 'failed' || st === 'waiting') s.at = now;
+    s.state = st; s.note = note || null;
+    if (label) s.label = label;
+  }
+  function insertRetry(doc) {
+    const i = doc.steps.findIndex((s) => s.key === 'validar');
+    doc.steps.splice(i + 1, 0, { key: 'retry', label: 'Nova tentativa', kind: 'retry', state: 'pending', isNew: true });
+  }
+  const countFields = (doc) => (SCHEMA[doc.type] || []).length;
+
+  function queueFrom(doc, from) {
+    const q = doc.queue;
+    if (from === 'classificar') {
+      q.push((d) => setStep(d, 'classificar', 'active'));
+      q.push((d) => { d.classified = true; setStep(d, 'classificar', 'done', `${TYPES[d.type].label} · confiança ${pct(d.confidence)}`); setStep(d, 'extrair', 'active'); });
+    }
+    q.push((d) => { setStep(d, 'extrair', 'done', `${countFields(d)} campos extraídos`); setStep(d, 'validar', 'active'); });
+    q.push((d) => { const v = validate(d.type, d.data); setStep(d, 'validar', 'done', `${v.rules.length} regras aprovadas`); setStep(d, 'revisao', 'skipped', 'Não necessária'); setStep(d, 'finalizar', 'active'); });
+    q.push((d) => { setStep(d, 'finalizar', 'done', 'Resultado gravado'); finish(d, 'concluido'); });
+  }
+  function queueReview(doc) {
+    const q = doc.queue;
+    q.push((d) => setStep(d, 'classificar', 'active'));
+    q.push((d) => { d.classified = true; setStep(d, 'classificar', 'done', `${TYPES[d.type].label} · confiança ${pct(d.confidence)}`); setStep(d, 'extrair', 'active'); });
+    q.push((d) => { setStep(d, 'extrair', 'done', `${countFields(d)} campos extraídos`); setStep(d, 'validar', 'active'); });
+    q.push((d) => {
+      const v = validate(d.type, d.data); d.errors = v.errors;
+      const labels = Object.keys(v.errors).map((k) => SCHEMA[d.type].find((f) => f.key === k).label.toLowerCase());
+      setStep(d, 'validar', 'failed', `${labels.length} regras falharam: ${labels.join(' e ')}.`);
+      insertRetry(d); setStep(d, 'retry', 'active');
+    });
+    q.push((d) => d); // a nova tentativa leva mais de uma consulta
+    q.push((d) => {
+      setStep(d, 'retry', 'failed', `Nova extração retornou os mesmos ${Object.keys(d.errors).length} erros.`);
+      setStep(d, 'revisao', 'waiting', `Fluxo pausado desde ${fmtTime(new Date())}.`);
+      d.status = 'revisao';
+      toast({ tone: 'warning', icon: 'user', title: 'Fluxo pausado para revisão', text: d.name, action: { label: 'Revisar', fn: () => openDoc(d.id) } });
+    });
+  }
+  function queueFail(doc) {
+    const q = doc.queue;
+    q.push((d) => setStep(d, 'classificar', 'active'));
+    q.push((d) => { d.classified = true; setStep(d, 'classificar', 'done', `Desconhecido · confiança ${pct(d.confidence)}`); setStep(d, 'extrair', 'active'); });
+    q.push((d) => {
+      setStep(d, 'extrair', 'failed', 'Sem esquema de extração para o tipo “desconhecido”.');
+      ['validar', 'revisao', 'finalizar'].forEach((k) => setStep(d, k, 'skipped', 'Não executada'));
+      d.failure = { step: 'Extrair', code: 'ERR_TIPO_NAO_SUPORTADO', message: `O documento foi classificado como desconhecido (confiança ${pct(d.confidence)}). Não existe esquema de extração para esse tipo, então o fluxo não pôde continuar.` };
+      finish(d, 'falhou');
+    });
+  }
+  function finish(d, status) {
+    d.status = status; d.finishedAt = new Date();
+    if (status === 'concluido') toast({ tone: 'success', icon: 'check', title: 'Documento concluído', text: d.name, action: { label: 'Ver resultado', fn: () => openDoc(d.id) } });
+    if (status === 'falhou') toast({ tone: 'danger', icon: 'alertCircle', title: 'A execução falhou', text: d.name, action: { label: 'Ver detalhes', fn: () => openDoc(d.id) } });
+  }
+
+  setInterval(() => {
+    let changed = false;
+    docs.forEach((d) => {
+      if (d.status !== 'processando') return;
+      d.lastPoll = new Date();
+      const job = d.queue.shift();
+      if (job) {
+        const before = d.steps.map((s) => s.state).join();
+        job(d);
+        if (d.steps.map((s) => s.state).join() !== before) {
+          const act = d.steps.find((s) => s.state === 'active' || s.state === 'waiting' || s.state === 'failed');
+          if (state.view === 'run' && state.docId === d.id && act) announce(`${act.label}: ${stateLabel(act).toLowerCase()}`);
+        }
+      }
+      changed = true;
+    });
+    if (changed) onEngineChange();
+  }, POLL_MS);
+
+  function onEngineChange() {
+    renderNav();
+    if (state.view === 'run') updateRun();
+    if (state.view === 'list' && !state.listLoading) updateListRegion(false);
+    if (state.view === 'upload') { const r = $('#recent'); if (r) r.innerHTML = recentHTML(); }
+  }
+
+  /* =========================================================
+     Peças de interface
+     ========================================================= */
+  const typeBadge = (doc) => {
+    if (!doc.classified) return `<span class="badge-type" data-type="desconhecido"><span class="code" aria-hidden="true">···</span>Classificando</span>`;
+    const t = TYPES[doc.type];
+    return `<span class="badge-type" data-type="${doc.type}"><span class="code" aria-hidden="true">${t.code}</span>${t.label}</span>`;
+  };
+  const statusBadge = (status) => {
+    const s = STATUS[status];
+    return `<span class="badge-status" data-tone="${s.tone}">${I(s.icon, status === 'processando' ? 'spin' : '')}${s.label}</span>`;
+  };
+  const STATE_LABEL = { pending: 'Pendente', active: 'Em andamento', done: 'Concluída', failed: 'Falhou', waiting: 'Aguardando revisão', skipped: 'Não executada' };
+  const STATE_ICON = { pending: 'dot', active: 'loader', done: 'check', failed: 'x', waiting: 'user', skipped: 'minus' };
+  const stateLabel = (s) => (s.state === 'skipped' && s.note === 'Não necessária' ? 'Não necessária' : STATE_LABEL[s.state]);
+
+  const miniSteps = (doc) => `<span class="mini-steps" aria-hidden="true">${doc.steps.map((s) => `<span data-state="${s.state}"></span>`).join('')}</span>`;
+
+  function stepsHTML(doc) {
+    return `<ol class="stepper" aria-label="Etapas do pipeline">${doc.steps.map((s) => {
+      const isNew = s.isNew ? ' is-new' : '';
+      s.isNew = false;
+      const note = s.note && !(s.state === 'skipped') ? `<p class="step-note">${esc(s.note)}</p>` : '';
+      const tag = s.kind === 'retry' ? ' <span class="step-tag">automática</span>' : '';
+      const time = s.at ? `${fmtTime(s.at)}${s.dur ? ' · ' + fmtDur(s.dur) : ''}` : '—';
+      return `<li class="step${isNew}" data-state="${s.state}"${s.kind ? ` data-kind="${s.kind}"` : ''}>
+        <span class="step-node">${I(STATE_ICON[s.state])}</span>
+        <div class="step-body">
+          <p class="step-title">${esc(s.label)}${tag}</p>
+          <p class="step-state"><span class="sr-only">Estado: </span>${stateLabel(s)}</p>
+          ${note}
+        </div>
+        <span class="step-time"><span class="sr-only">Horário: </span>${time}</span>
+      </li>`;
+    }).join('')}</ol>`;
+  }
+
+  /* ---------- toast ---------- */
+  function toast(o) {
+    const reg = $('#toasts'); if (!reg) return;
+    const el = document.createElement('div');
+    el.className = 'toast'; el.dataset.tone = o.tone || 'neutral';
+    el.setAttribute('role', o.tone === 'danger' ? 'alert' : 'status');
+    el.innerHTML = `${I(o.icon || 'info')}<div class="toast-body"><p class="toast-title">${esc(o.title)}</p>${o.text ? `<p class="od-truncate">${esc(o.text)}</p>` : ''}${o.action ? `<p><button type="button" class="linklike toast-act" style="color:inherit">${esc(o.action.label)}</button></p>` : ''}</div><button type="button" class="toast-close" aria-label="Fechar aviso">${I('x')}</button>`;
+    const close = () => { if (el.classList.contains('is-leaving')) return; el.classList.add('is-leaving'); setTimeout(() => el.remove(), 160); };
+    el.querySelector('.toast-close').addEventListener('click', close);
+    const act = el.querySelector('.toast-act');
+    if (act) act.addEventListener('click', () => { close(); o.action.fn(); });
+    reg.appendChild(el);
+    while (reg.children.length > 3) reg.firstElementChild.remove();
+    setTimeout(close, o.action ? 7000 : 4500);
+  }
+  function announce(msg) { const a = $('#announcer'); if (!a) return; a.textContent = ''; setTimeout(() => { a.textContent = msg; }, 50); }
+
+  /* =========================================================
+     Navegação
+     ========================================================= */
+  function currentNav() {
+    if (state.view === 'upload') return 'upload';
+    if (state.view === 'review' || (state.view === 'list' && state.filters.status === 'revisao')) return 'fila';
+    return 'list';
+  }
+  function renderNav() {
+    const n = docs.filter((d) => d.status === 'revisao').length;
+    const cur = currentNav();
+    const items = [
+      { id: 'upload', label: 'Enviar documento', short: 'Enviar', icon: 'upload' },
+      { id: 'list', label: 'Documentos', short: 'Documentos', icon: 'list' },
+      { id: 'fila', label: 'Fila de revisão', short: 'Revisão', icon: 'user', count: n }
+    ];
+    const side = $('#side-nav'), bottom = $('#bottom-nav');
+    if (side) side.innerHTML = items.map((it) => `<button type="button" class="nav-item" data-action="nav" data-view="${it.id}"${cur === it.id ? ' aria-current="page"' : ''}>${I(it.icon)}<span>${it.label}</span>${it.count ? `<span class="count" aria-label="${it.count} aguardando">${it.count}</span>` : ''}</button>`).join('');
+    if (bottom) bottom.innerHTML = items.map((it) => `<button type="button" class="bn-item" data-action="nav" data-view="${it.id}"${cur === it.id ? ' aria-current="page"' : ''}>${I(it.icon)}<span>${it.short}</span>${it.count ? `<span class="count" aria-label="${it.count} aguardando">${it.count}</span>` : ''}</button>`).join('');
+  }
+
+  function go(view, opts) {
+    opts = opts || {};
+    state.view = view;
+    if (opts.id) state.docId = opts.id;
+    if (view === 'list' && opts.loading !== false) state.listLoading = true;
+    if (view === 'review') state.reviewTab = 'campos';
+    render();
+    renderNav();
+    window.scrollTo(0, 0);
+    const h = $('#view [data-focus]');
+    if (h && opts.focus !== false) h.focus({ preventScroll: true });
+    if (view === 'list' && state.listLoading) setTimeout(() => { state.listLoading = false; if (state.view === 'list') updateListRegion(false); }, 520);
+  }
+  function openDoc(id) {
+    const d = byId(id); if (!d) return;
+    const map = { processando: 'run', revisao: 'review', concluido: 'result', rejeitado: 'final', falhou: 'final' };
+    go(map[d.status], { id });
+  }
+
+  function render() {
+    const v = $('#view');
+    const d = curDoc();
+    if (state.view === 'upload') v.innerHTML = uploadHTML();
+    else if (state.view === 'list') v.innerHTML = listHTML();
+    else if (state.view === 'run' && d) v.innerHTML = runHTML(d);
+    else if (state.view === 'result' && d) v.innerHTML = resultHTML(d);
+    else if (state.view === 'review' && d) v.innerHTML = reviewHTML(d);
+    else if (state.view === 'final' && d) v.innerHTML = finalHTML(d);
+    else v.innerHTML = listHTML();
+    document.title = titleFor(d);
+  }
+  function titleFor(d) {
+    const map = { upload: 'Enviar documento', list: 'Documentos', run: 'Execução', result: 'Resultado', review: 'Revisão humana', final: 'Registro final' };
+    return `${map[state.view] || 'Dokus'}${d && state.view !== 'upload' && state.view !== 'list' ? ' · ' + d.name : ''} — Dokus`;
+  }
+  const backCrumb = () => `<button type="button" class="crumb" data-action="nav" data-view="${state.filters.status === 'revisao' ? 'fila' : 'list'}" data-keep="1">${I('arrowLeft')}<span>Documentos</span></button>`;
+
+  /* =========================================================
+     1. Upload
+     ========================================================= */
+  function uploadHTML() {
+    return `<section class="page" aria-labelledby="h-upload">
+      <header class="page-head">
+        <p class="t-label">Nova análise</p>
+        <h1 class="t-title" id="h-upload" tabindex="-1" data-focus>Enviar documento</h1>
+        <p class="t-body-lg ink-2" style="max-width:62ch">O Dokus classifica o arquivo, extrai os dados e valida cada campo. Se a validação falhar mesmo depois de uma nova tentativa, o fluxo pausa e pede a sua revisão.</p>
+      </header>
+      <div class="upload-grid">
+        <div>
+          <div id="dropzone-slot">${dropzoneHTML()}</div>
+          <div class="samples">
+            <span>Sem um arquivo à mão? Teste com um exemplo:</span>
+            <button type="button" class="btn btn-secondary" data-action="sample" data-sample="fatura">${I('receipt')}<span>Fatura sem divergências</span></button>
+            <button type="button" class="btn btn-secondary" data-action="sample" data-sample="contrato">${I('signature')}<span>Contrato com divergências</span></button>
+          </div>
+        </div>
+        <aside class="sheet spec" aria-label="Requisitos do arquivo">
+          <div class="ruler" aria-hidden="true"></div>
+          <div class="spec-sec">
+            <p class="t-label">Ficha de requisitos</p>
+            <dl>
+              <div><dt>Formatos</dt><dd>PDF ou TXT</dd></div>
+              <div><dt>Limite</dt><dd><span class="mono">10 MB</span> por arquivo</dd></div>
+              <div><dt>PDF</dt><dd>Precisa ter texto selecionável. Digitalizações sem OCR não são lidas.</dd></div>
+              <div><dt>Reconhece</dt><dd>Contrato, fatura e proposta comercial</dd></div>
+            </dl>
+          </div>
+          <div class="spec-sec">
+            <p class="t-label">Enviados recentemente</p>
+            <div class="recent" id="recent">${recentHTML()}</div>
+          </div>
+        </aside>
+      </div>
+    </section>`;
+  }
+  function recentHTML() {
+    return docs.slice().sort((a, b) => b.created - a.created).slice(0, 3).map((d) => `<button type="button" data-action="open" data-id="${d.id}">
+      <span class="r-name od-truncate">${esc(d.name)}</span>
+      <span>${statusBadge(d.status)}</span>
+    </button>`).join('');
+  }
+  function dropzoneHTML() {
+    const u = state.upload;
+    const specs = `<div class="dz-specs" aria-hidden="true"><span class="dz-spec">${I('fileText')}PDF com texto</span><span class="dz-spec">${I('file')}TXT</span><span class="dz-spec">${I('info')}até 10 MB</span></div>`;
+    const input = `<input type="file" id="file-input" class="sr-only" accept=".pdf,.txt,application/pdf,text/plain" tabindex="-1" aria-hidden="true" />`;
+    if (u.state === 'uploading') {
+      const p = Math.min(100, Math.round(u.progress));
+      return `<div class="dropzone" id="dropzone" data-state="uploading" aria-busy="true">
+        <p class="dz-title">Enviando…</p>
+        <div class="dz-file">
+          ${I('fileText')}
+          <div class="dz-file-meta">
+            <span class="od-truncate" style="font-weight:500">${esc(u.file.name)}</span>
+            <span class="mono t-caption muted">${fmtSize(u.file.size)} · ${p}%</span>
+            <span class="progress" role="progressbar" aria-label="Progresso do envio" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><span style="--p:${p / 100}"></span></span>
+          </div>
+          <button type="button" class="btn btn-ghost" data-action="cancel-upload">Cancelar</button>
+        </div>
+        <p class="dz-hint">Não feche esta página até o envio terminar.</p>
+      </div>`;
+    }
+    if (u.state === 'error') {
+      return `<div class="dropzone" id="dropzone" data-state="error">
+        ${input}
+        <div class="banner" data-tone="danger" role="alert" style="width:min(560px,100%);text-align:left">
+          ${I('alertCircle')}
+          <div class="banner-body">
+            <p class="banner-title">${esc(u.error.title)}</p>
+            <p class="banner-text">${esc(u.error.text)}</p>
+          </div>
+        </div>
+        <p class="dz-hint">Arraste outro arquivo para cá ou</p>
+        <button type="button" class="btn btn-primary" data-action="pick">${I('upload')}<span>Escolher outro arquivo</span></button>
+        ${specs}
+      </div>`;
+    }
+    const dragging = u.state === 'dragging';
+    return `<div class="dropzone" id="dropzone" data-state="${dragging ? 'dragging' : 'idle'}">
+      ${input}
+      <span class="dz-glyph">${I(dragging ? 'download' : 'upload')}</span>
+      <p class="dz-title">${dragging ? 'Solte para enviar' : 'Arraste o documento para esta folha'}</p>
+      <p class="dz-hint">${dragging ? 'Um arquivo por vez: PDF ou TXT, até 10 MB.' : 'ou escolha no seu computador'}</p>
+      ${dragging ? '' : `<button type="button" class="btn btn-primary" data-action="pick">${I('upload')}<span>Escolher arquivo</span></button>`}
+      ${specs}
+    </div>`;
+  }
+  function refreshDropzone() {
+    const slot = $('#dropzone-slot');
+    if (!slot) return;
+    const hadFocus = document.activeElement && slot.contains(document.activeElement);
+    slot.innerHTML = dropzoneHTML();
+    if (hadFocus) { const b = slot.querySelector('button'); if (b) b.focus(); }
+  }
+
+  function inferType(name) {
+    const n = name.toLowerCase();
+    if (/contrat/.test(n)) return 'contrato';
+    if (/propost/.test(n)) return 'proposta';
+    if (/fatura|nota|nf[-_ ]|boleto|invoice/.test(n)) return 'fatura';
+    return 'desconhecido';
+  }
+  function handleFiles(list) {
+    if (!list || !list.length) return;
+    if (list.length > 1) return uploadError('Envie um arquivo por vez', `Você selecionou ${list.length} arquivos. O Dokus analisa um documento por execução.`);
+    const f = list[0];
+    const ext = (f.name.split('.').pop() || '').toLowerCase();
+    if (ext !== 'pdf' && ext !== 'txt') return uploadError('Formato não aceito', `“${f.name}” não é PDF nem TXT. Exporte o documento como PDF com texto selecionável ou como TXT.`);
+    if (f.size > MAX_BYTES) return uploadError('Arquivo acima do limite', `“${f.name}” tem ${fmtSize(f.size)}. O limite é 10 MB; divida o documento ou reduza as imagens.`);
+    if (f.size === 0) return uploadError('Arquivo vazio', `“${f.name}” não tem conteúdo. Confira se o arquivo foi salvo corretamente.`);
+    startUpload({ name: f.name, size: f.size, ext });
+  }
+  function uploadError(title, text) {
+    state.upload = { state: 'error', error: { title, text }, file: null, progress: 0 };
+    refreshDropzone();
+  }
+  function startUpload(file, sample) {
+    clearInterval(state.upload.timer);
+    state.upload = { state: 'uploading', file, progress: 0, timer: null };
+    refreshDropzone();
+    state.upload.timer = setInterval(() => {
+      if (state.upload.state !== 'uploading') return;
+      state.upload.progress += 9 + Math.random() * 14;
+      if (state.upload.progress >= 100) {
+        clearInterval(state.upload.timer);
+        state.upload = { state: 'idle', file: null, progress: 0, timer: null };
+        createDoc(file, sample);
+        return;
+      }
+      const bar = $('#dropzone .progress');
+      const p = Math.round(state.upload.progress);
+      if (bar) { bar.setAttribute('aria-valuenow', p); bar.firstElementChild.style.setProperty('--p', p / 100); const t = $('#dropzone .dz-file-meta .mono'); if (t) t.textContent = `${fmtSize(file.size)} · ${p}%`; }
+    }, 170);
+  }
+  function createDoc(file, sample) {
+    const type = sample === 'contrato' ? 'contrato' : sample === 'fatura' ? 'fatura' : inferType(file.name);
+    const doc = {
+      id: rid('doc'), run: rid('run'), name: file.name, size: file.size, ext: file.ext, created: new Date(),
+      type, classified: false, confidence: type === 'desconhecido' ? 0.38 : 0.9 + Math.random() * 0.07,
+      status: 'processando', corrections: {}, errors: {}, queue: [], steps: baseSteps(), lastPoll: new Date()
+    };
+    if (sample === 'contrato') { doc.data = DATA.atlas(); doc.source = SRC.atlas; queueReview(doc); }
+    else if (type === 'desconhecido') { doc.data = {}; queueFail(doc); }
+    else { doc.data = type === 'contrato' ? DATA.galpao() : type === 'proposta' ? DATA.orbita() : DATA.papelaria(); queueFrom(doc, 'classificar'); }
+    docs.unshift(doc);
+    toast({ tone: 'success', icon: 'check', title: 'Arquivo enviado', text: 'A execução começou. Você pode sair desta tela.' });
+    go('run', { id: doc.id });
+  }
+
+  /* =========================================================
+     2. Lista
+     ========================================================= */
+  const TYPE_FILTERS = [['todos', 'Todos'], ['fatura', 'Fatura'], ['contrato', 'Contrato'], ['proposta', 'Proposta'], ['desconhecido', 'Desconhecido']];
+  const STATUS_FILTERS = [['todos', 'Todos'], ['processando', 'Em andamento'], ['revisao', 'Revisão'], ['concluido', 'Concluído'], ['rejeitado', 'Rejeitado'], ['falhou', 'Falhou']];
+  const filtered = () => docs.filter((d) => (state.filters.type === 'todos' || (d.classified && d.type === state.filters.type)) && (state.filters.status === 'todos' || d.status === state.filters.status)).sort((a, b) => b.created - a.created);
+
+  function listHTML() {
+    const n = docs.length, rev = docs.filter((d) => d.status === 'revisao').length;
+    return `<section class="page" aria-labelledby="h-list">
+      <header class="page-head">
+        <div class="head-row">
+          <div class="od-stack" style="--od-gap:8px">
+            <p class="t-label">Arquivo</p>
+            <h1 class="t-title" id="h-list" tabindex="-1" data-focus>${state.filters.status === 'revisao' ? 'Fila de revisão' : 'Documentos'}</h1>
+            <p class="ink-2" id="list-summary">${listSummary(n, rev)}</p>
+          </div>
+          <button type="button" class="btn btn-primary" data-action="nav" data-view="upload">${I('upload')}<span>Enviar documento</span></button>
+        </div>
+      </header>
+      <div class="filters" id="filters">${filtersHTML()}</div>
+      <div class="sheet list-sheet" id="list-region">${listRegionHTML()}</div>
+    </section>`;
+  }
+  function listSummary(n, rev) {
+    return `${n} ${n === 1 ? 'documento' : 'documentos'} · ${rev ? `${rev} aguardando revisão` : 'nenhum aguardando revisão'}`;
+  }
+  function filtersHTML() {
+    const cnt = (key, val) => docs.filter((d) => val === 'todos' || (key === 'type' ? d.classified && d.type === val : d.status === val)).length;
+    const group = (key, label, opts) => `<div class="filter-group" role="group" aria-labelledby="fl-${key}">
+      <span class="t-label" id="fl-${key}">${label}</span>
+      <div class="filter-chips">${opts.map(([v, l]) => `<button type="button" class="chip" data-action="filter" data-key="${key}" data-value="${v}" aria-pressed="${state.filters[key] === v}">${I('check')}<span>${l}</span><span class="count">${cnt(key, v)}</span></button>`).join('')}</div>
+    </div>`;
+    return group('type', 'Tipo', TYPE_FILTERS) + group('status', 'Status', STATUS_FILTERS);
+  }
+  function listRegionHTML() {
+    if (state.listLoading) {
+      const row = () => `<tr><td><span class="skel" style="width:70%;height:14px"></span><span class="skel" style="width:40%;margin-top:8px"></span></td><td><span class="skel" style="width:88px;height:24px"></span></td><td><span class="skel" style="width:120px;height:24px"></span></td><td><span class="skel" style="width:110px"></span></td></tr>`;
+      return `<table class="table" aria-busy="true" aria-label="Carregando documentos"><thead><tr><th scope="col">Arquivo</th><th scope="col">Tipo</th><th scope="col">Status</th><th scope="col">Enviado em</th></tr></thead><tbody>${row() + row() + row() + row()}</tbody></table>
+      <p class="sr-only" role="status">Carregando documentos…</p>`;
+    }
+    if (!docs.length) {
+      return `<div class="empty"><span class="glyph">${I('fileText')}</span><h2 class="t-section">Nenhum documento ainda</h2><p>Quando você enviar um contrato, fatura ou proposta, ele aparece aqui com o tipo e o status da execução.</p><button type="button" class="btn btn-primary" data-action="nav" data-view="upload">${I('upload')}<span>Enviar o primeiro documento</span></button></div>`;
+    }
+    const rows = filtered();
+    if (!rows.length) {
+      return `<div class="empty"><span class="glyph">${I('filter')}</span><h2 class="t-section">Nada com esses filtros</h2><p>Nenhum documento combina ${state.filters.type !== 'todos' ? `o tipo <strong>${TYPES[state.filters.type].label}</strong>` : 'o tipo escolhido'} com o status <strong>${(STATUS[state.filters.status] || { label: 'escolhido' }).label}</strong>. Remova um dos filtros para ver mais resultados.</p><button type="button" class="btn btn-secondary" data-action="clear-filters">Limpar filtros</button></div>`;
+    }
+    return `<table class="table">
+      <caption class="sr-only">Documentos enviados, do mais recente ao mais antigo</caption>
+      <thead><tr><th scope="col">Arquivo</th><th scope="col">Tipo</th><th scope="col">Status da execução</th><th scope="col">Enviado em</th></tr></thead>
+      <tbody>${rows.map((d) => `<tr class="is-link" data-row="${d.id}">
+        <td class="c-name"><button type="button" class="row-link" data-action="open" data-id="${d.id}"><span class="name od-truncate">${esc(d.name)}</span><span class="meta">${d.id} · ${fmtSize(d.size)}</span></button></td>
+        <td class="c-type">${typeBadge(d)}</td>
+        <td class="c-status"><div class="status-cell">${statusBadge(d.status)}${miniSteps(d)}</div></td>
+        <td class="c-date col-date"><time datetime="${d.created.toISOString()}">${fmtDateTime(d.created)}</time></td>
+      </tr>`).join('')}</tbody>
+    </table>
+    <div class="list-foot"><span>${rows.length} de ${docs.length}</span><span>Atualiza sozinha enquanto houver execuções</span></div>`;
+  }
+  function updateListRegion(withFilters) {
+    const r = $('#list-region'); if (!r) return;
+    r.innerHTML = listRegionHTML();
+    const s = $('#list-summary'); if (s) s.textContent = listSummary(docs.length, docs.filter((d) => d.status === 'revisao').length);
+    if (withFilters) {
+      const f = $('#filters');
+      const a = document.activeElement;
+      const key = a && a.dataset ? a.dataset.key : null, val = a && a.dataset ? a.dataset.value : null;
+      f.innerHTML = filtersHTML();
+      if (key) { const b = f.querySelector(`[data-key="${key}"][data-value="${val}"]`); if (b) b.focus(); }
+    } else {
+      // só atualiza contagens sem perder foco
+      $$('#filters .chip').forEach((b) => {
+        const { key, value } = b.dataset;
+        b.querySelector('.count').textContent = docs.filter((d) => value === 'todos' || (key === 'type' ? d.classified && d.type === value : d.status === value)).length;
+      });
+    }
+  }
+
+  /* =========================================================
+     3. Acompanhamento da execução
+     ========================================================= */
+  function runHTML(d) {
+    return `<section class="page" aria-labelledby="h-run">
+      ${backCrumb()}
+      <header class="page-head">
+        <p class="t-label">Execução · <span class="mono">${d.run}</span></p>
+        <h1 class="doc-title" id="h-run" tabindex="-1" data-focus>${esc(d.name)}</h1>
+        <div class="badges" id="run-badges">${typeBadge(d)}${statusBadge(d.status)}</div>
+      </header>
+      <div class="run-grid">
+        <div class="sheet">
+          <div class="ruler" aria-hidden="true"></div>
+          <div class="sheet-head">
+            <h2 class="t-sub">Pipeline</h2>
+            <p class="poll${d.status === 'processando' ? '' : ' is-off'}" id="run-poll">${pollText(d)}</p>
+          </div>
+          <div class="sheet-body" id="run-steps">${stepsHTML(d)}</div>
+        </div>
+        <aside class="aside">
+          <div id="run-cta" data-status="${d.status}">${runCta(d)}</div>
+          <div class="sheet">
+            <div class="sheet-head"><h2 class="t-sub">Registro</h2></div>
+            <dl class="facts" id="run-facts">${runFacts(d)}</dl>
+          </div>
+        </aside>
+      </div>
+    </section>`;
+  }
+  const pollText = (d) => d.status === 'processando'
+    ? `<span class="pulse" aria-hidden="true"></span><span>Consultando a cada 1,5 s · última às ${fmtTime(d.lastPoll || new Date())}</span>`
+    : `<span class="pulse" aria-hidden="true"></span><span>Atualização automática encerrada</span>`;
+  function runFacts(d) {
+    const tries = d.steps.some((s) => s.key === 'retry') ? 2 : 1;
+    return `<div><dt>Documento</dt><dd class="mono">${d.id}</dd></div>
+      <div><dt>Execução</dt><dd class="mono">${d.run}</dd></div>
+      <div><dt>Enviado em</dt><dd class="mono">${fmtDateTime(d.created)}</dd></div>
+      <div><dt>Tamanho</dt><dd class="mono">${fmtSize(d.size)} · ${d.ext.toUpperCase()}</dd></div>
+      <div><dt>Tentativas</dt><dd class="mono">${tries} de 2</dd></div>`;
+  }
+  function runCta(d) {
+    if (d.status === 'processando') return `<div class="banner" data-tone="progress">${I('clock')}<div class="banner-body"><p class="banner-title">Em andamento</p><p class="banner-text">Esta tela se atualiza sozinha. Você pode sair dela; o documento continua sendo processado.</p></div></div>`;
+    if (d.status === 'revisao') return `<div class="banner" data-tone="warning">${I('user')}<div class="banner-body"><p class="banner-title">Fluxo pausado: precisa de revisão</p><p class="banner-text">A validação falhou na extração e na nova tentativa. Confira ${Object.keys(d.errors).length} campos com o original e decida.</p></div></div><div class="aside-actions" style="margin-top:16px"><button type="button" class="btn btn-primary btn-block" data-action="open" data-id="${d.id}">${I('split')}<span>Revisar agora</span></button></div>`;
+    if (d.status === 'concluido') return `<div class="aside-actions"><button type="button" class="btn btn-primary btn-block" data-action="goto" data-view="result" data-id="${d.id}">${I('fileText')}<span>Ver resultado</span></button></div>`;
+    if (d.status === 'falhou') return `<div class="banner" data-tone="danger">${I('alertCircle')}<div class="banner-body"><p class="banner-title">A execução falhou</p><p class="banner-text">Parou na etapa ${esc(d.failure.step)}.</p></div></div><div class="aside-actions" style="margin-top:16px"><button type="button" class="btn btn-secondary btn-block" data-action="goto" data-view="final" data-id="${d.id}">Ver detalhes da falha</button></div>`;
+    return `<div class="aside-actions"><button type="button" class="btn btn-secondary btn-block" data-action="goto" data-view="final" data-id="${d.id}">Ver registro da rejeição</button></div>`;
+  }
+  function updateRun() {
+    const d = curDoc(); if (!d) return;
+    const set = (sel, html) => { const el = $(sel); if (el) el.innerHTML = html; };
+    set('#run-badges', typeBadge(d) + statusBadge(d.status));
+    set('#run-steps', stepsHTML(d));
+    const p = $('#run-poll'); if (p) { p.innerHTML = pollText(d); p.classList.toggle('is-off', d.status !== 'processando'); }
+    const cta = $('#run-cta');
+    if (cta && cta.dataset.status !== d.status) { cta.innerHTML = runCta(d); cta.dataset.status = d.status; }
+    set('#run-facts', runFacts(d));
+  }
+
+  /* =========================================================
+     4. Resultado
+     ========================================================= */
+  function valueHTML(f, v) {
+    if (f.kind === 'items') {
+      const sum = v.reduce((a, it) => a + it.qtd * it.unit, 0);
+      return `<table class="items"><thead><tr><th scope="col">Descrição</th><th scope="col" class="num">Qtd.</th><th scope="col" class="num">Unitário</th><th scope="col" class="num">Total</th></tr></thead>
+        <tbody>${v.map((it) => `<tr><td>${esc(it.desc)}</td><td class="num">${it.qtd}</td><td class="num">${fmtMoney(it.unit)}</td><td class="num">${fmtMoney(it.qtd * it.unit)}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><td colspan="3">Soma dos itens</td><td class="num">${fmtMoney(sum)}</td></tr></tfoot></table>`;
+    }
+    if (f.kind === 'list') return `<ol class="clauses">${v.map((c) => `<li><span>${esc(c)}</span></li>`).join('')}</ol>`;
+    if (!String(v || '').trim()) return `<span class="xf-value is-empty">Não encontrado</span>`;
+    return `<span class="xf-value${f.kind === 'prose' ? ' is-prose' : ''}">${esc(v)}</span>`;
+  }
+  function xfHTML(f, d, showErrors) {
+    const v = d.data[f.key], corr = d.corrections[f.key], err = showErrors && d.errors[f.key];
+    const cls = corr ? ' xf--corrected' : err ? ' xf--error' : '';
+    let note = '';
+    if (corr) note = `<div class="xf-note">${I('pencil')}<div class="od-stack" style="--od-gap:2px"><span>Corrigido por ${esc(corr.by)} em ${fmtDateTime(corr.at)}</span><span>Extraído pela IA: <span class="xf-was">${esc(corr.was)}</span></span><span>${I('lock')} Protegido: reprocessar não sobrescreve este valor.</span></div></div>`;
+    else if (err) note = `<p class="xf-note">${I('alertCircle')}<span>${esc(err)}</span></p>`;
+    return `<div class="xf${cls}" data-field="${f.key}"><span class="xf-label">${esc(f.label)}${corr ? '<span class="sr-only"> (corrigido por humano)</span>' : ''}</span>${f.kind === 'items' || f.kind === 'list' ? `<div>${valueHTML(f, v)}</div>` : valueHTML(f, v)}${note}</div>`;
+  }
+  function resultHTML(d) {
+    const v = validate(d.type, d.data);
+    const nCorr = Object.keys(d.corrections).length;
+    const passed = v.rules.filter((r) => r.ok).length;
+    return `<section class="page" aria-labelledby="h-res">
+      ${backCrumb()}
+      <header class="result-head">
+        <div class="page-head">
+          <p class="t-label">Resultado · <span class="mono">${d.id}</span></p>
+          <h1 class="doc-title" id="h-res" tabindex="-1" data-focus>${esc(d.name)}</h1>
+          <div class="badges">${typeBadge(d)}${statusBadge(d.status)}${nCorr ? `<span class="badge-status" data-tone="annot">${I('pencil')}Aprovado com ${nCorr} ${nCorr === 1 ? 'correção' : 'correções'}</span>` : `<span class="badge-status" data-tone="success">${I('check')}Validação aprovada</span>`}</div>
+        </div>
+        <div class="stamp stamp--done stamp-in" role="img" aria-label="Carimbo: concluído em ${fmtDate(d.finishedAt || d.created)}">
+          <span class="stamp-row">${I('check')}<span class="stamp-word">Concluído</span></span>
+          <span class="stamp-sub">${fmtDateTime(d.finishedAt || d.created)}</span>
+        </div>
+      </header>
+
+      <dl class="sheet summary">
+        <div><dt class="t-label">Tipo</dt><dd class="big">${TYPES[d.type].label}</dd></div>
+        <div><dt class="t-label">Confiança</dt><dd class="conf"><span class="conf-top"><span class="muted">Classificação</span><b>${pct(d.confidence)}</b></span><span class="conf-bar" aria-hidden="true"><span style="--v:${d.confidence}"></span></span><span class="t-caption muted">Limiar mínimo: 80%</span></dd></div>
+        <div><dt class="t-label">Validação</dt><dd class="big">${passed} de ${v.rules.length} <span class="t-caption muted">regras</span></dd></div>
+        <div><dt class="t-label">Correções humanas</dt><dd class="big">${nCorr}</dd></div>
+      </dl>
+
+      <div class="result-grid">
+        <article class="sheet" aria-labelledby="h-data">
+          <div class="ruler" aria-hidden="true"></div>
+          <div class="sheet-head">
+            <h2 class="t-sub" id="h-data">Dados extraídos</h2>
+            <p class="legend"><span><span class="sw" aria-hidden="true"></span>Extraído pela IA</span><span><span class="sw corr" aria-hidden="true"></span>Corrigido por humano ✎</span></p>
+          </div>
+          <div id="xf-list">${SCHEMA[d.type].map((f) => xfHTML(f, d, false)).join('')}</div>
+        </article>
+        <aside class="aside">
+          <div class="sheet">
+            <div class="sheet-head"><h2 class="t-sub">Regras de validação</h2></div>
+            <div class="sheet-body"><ul class="rules">${v.rules.map((r) => `<li>${I(r.ok ? 'check' : 'x', r.ok ? 'ok' : 'bad')}<span>${r.label}<span class="sr-only">: ${r.ok ? 'aprovada' : 'reprovada'}</span></span></li>`).join('')}</ul></div>
+          </div>
+          <div class="aside-actions">
+            <button type="button" class="btn btn-primary" data-action="export" data-id="${d.id}">${I('copy')}<span>Copiar dados em JSON</span></button>
+            <button type="button" class="btn btn-secondary" data-action="reprocess" data-id="${d.id}"><span class="btn-spin" aria-hidden="true">${I('loader')}</span>${I('refresh')}<span>Reprocessar extração</span></button>
+            <button type="button" class="btn btn-ghost" data-action="goto" data-view="run" data-id="${d.id}">${I('clock')}<span>Ver execução</span></button>
+          </div>
+        </aside>
+      </div>
+    </section>`;
+  }
+
+  /* =========================================================
+     5. Revisão humana
+     ========================================================= */
+  function sourceLines(d) {
+    if (d.source) return d.source;
+    // texto de apoio derivado dos dados quando não há original detalhado
+    return (SCHEMA[d.type] || []).filter((f) => f.kind !== 'items' && f.kind !== 'list').map((f) => `${f.label}: [[${f.key}:${d.data[f.key] || ''}]]`);
+  }
+  function lineMap(lines) {
+    const map = {};
+    lines.forEach((l, i) => { l.replace(/\[\[(\w+):/g, (_, k) => { map[k] = i + 1; return _; }); });
+    return map;
+  }
+  function originalHTML(lines) {
+    return `<ol class="orig-lines">${lines.map((l, i) => {
+      const html = esc(l).replace(/\[\[(\w+):([^\]]*)\]\]/g, (_, k, t) => `<mark data-key="${k}">${t}</mark>`);
+      const cls = !l ? 'is-blank' : /^(CLÁUSULA|CONTRATO|ELÉTRICA)/.test(l) ? 'is-heading' : '';
+      return `<li id="ln-${i + 1}" class="${cls}">${html ? `<span>${html}</span>` : ''}</li>`;
+    }).join('')}</ol>`;
+  }
+  function draftFor(d) {
+    if (!state.drafts[d.id]) state.drafts[d.id] = {};
+    return state.drafts[d.id];
+  }
+  function reviewHTML(d) {
+    const lines = sourceLines(d), lm = lineMap(lines);
+    const draft = draftFor(d);
+    if (!state.shownErrors[d.id]) state.shownErrors[d.id] = Object.assign({}, d.errors);
+    const shown = state.shownErrors[d.id];
+    const fields = SCHEMA[d.type];
+    const nErr = Object.keys(shown).length;
+    const rowHTML = (f) => {
+      if (f.kind === 'items' || f.kind === 'list') {
+        return `<div class="ro-block"><p class="f-label"><span>${f.label}</span><span class="req">somente leitura</span></p>${valueHTML(f, d.data[f.key])}</div>`;
+      }
+      const orig = d.data[f.key] || '';
+      const val = draft[f.key] != null ? draft[f.key] : orig;
+      const err = shown[f.key];
+      const changed = val !== orig;
+      const line = lm[f.key];
+      const tag = f.kind === 'prose' ? 'textarea' : 'input';
+      const attrs = `class="${f.kind === 'prose' ? 'f-textarea' : 'f-input'}" id="f-${f.key}" name="${f.key}" data-field="${f.key}" aria-describedby="help-${f.key} err-${f.key}" aria-invalid="${err ? 'true' : 'false'}" autocomplete="off" spellcheck="false"${f.kind === 'date' ? ' inputmode="numeric"' : ''}`;
+      const control = tag === 'textarea' ? `<textarea ${attrs}>${esc(val)}</textarea>` : `<input type="text" ${attrs} value="${esc(val)}" />`;
+      const hint = { cnpj: '00.000.000/0000-00', date: 'dd/mm/aaaa', money: 'R$ 0.000,00' }[f.kind];
+      return `<div class="f-row" id="row-${f.key}">
+        <label class="f-label" for="f-${f.key}"><span>${f.label}</span><span class="f-changed" id="chg-${f.key}"${changed ? '' : ' hidden'}>${I('pencil')}alterado por você</span></label>
+        ${control}
+        <p class="f-help" id="help-${f.key}">Extraído: <b>${esc(orig) || '—'}</b>${hint ? ` · formato ${hint}` : ''}${line ? ` · <button type="button" class="linklike" data-action="goto-line" data-line="${line}" data-key="${f.key}">ver linha ${line}</button>` : ''}</p>
+        <p class="f-error" id="err-${f.key}"${err ? '' : ' hidden'}>${I('alertCircle')}<span>${esc(err || '')}</span></p>
+      </div>`;
+    };
+    return `<section class="page" aria-labelledby="h-rev">
+      ${backCrumb()}
+      <header class="page-head">
+        <p class="t-label">Revisão humana · fluxo pausado</p>
+        <h1 class="doc-title" id="h-rev" tabindex="-1" data-focus>${esc(d.name)}</h1>
+        <div class="badges">${typeBadge(d)}${statusBadge(d.status)}<span class="t-caption muted mono">confiança ${pct(d.confidence)} · 2 tentativas</span></div>
+      </header>
+
+      <div class="review-tabs tabs" role="tablist" aria-label="Painéis da revisão">
+        <button type="button" class="tab" role="tab" id="tab-original" aria-controls="pane-original" data-action="tab" data-tab="original" aria-selected="${state.reviewTab === 'original'}">${I('fileText')}<span>Original</span></button>
+        <button type="button" class="tab" role="tab" id="tab-campos" aria-controls="pane-form" data-action="tab" data-tab="campos" aria-selected="${state.reviewTab === 'campos'}">${I('pencil')}<span>Campos</span><span class="count" id="tab-count"${nErr ? '' : ' hidden'}>${nErr}</span></button>
+      </div>
+
+      <div class="review-split" data-tab="${state.reviewTab}">
+        <section class="sheet pane-original" id="pane-original" aria-labelledby="h-orig" role="tabpanel">
+          <div class="sheet-head"><h2 class="t-sub" id="h-orig">Original</h2><span class="t-caption muted mono">${d.ext.toUpperCase()} · texto extraído · ${lines.length} linhas</span></div>
+          <div class="ruler" aria-hidden="true"></div>
+          <div class="orig-scroll" id="orig-scroll" tabindex="0" aria-label="Texto original do documento">${originalHTML(lines)}</div>
+        </section>
+
+        <section class="sheet pane-form" id="pane-form" aria-labelledby="h-form" role="tabpanel">
+          <div class="sheet-head"><h2 class="t-sub" id="h-form">Campos extraídos</h2><span class="t-caption muted">Edite só o que estiver diferente do original</span></div>
+          <div class="form-errors">
+            <div id="err-422" class="banner" data-tone="danger" role="alert" tabindex="-1" hidden></div>
+            <div id="err-summary">${summaryHTML(d, shown)}</div>
+          </div>
+          <div id="review-form">${fields.map(rowHTML).join('')}</div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-danger" data-action="reject-open">${I('ban')}<span>Rejeitar</span></button>
+            <span class="hint">As correções ficam protegidas contra reprocessamento</span>
+            <button type="button" class="btn btn-primary" data-action="approve" id="btn-approve"><span class="btn-spin" aria-hidden="true">${I('loader')}</span><span class="lbl">Aprovar com correções</span></button>
+          </div>
+        </section>
+      </div>
+    </section>`;
+  }
+  function summaryHTML(d, shown) {
+    const keys = Object.keys(shown);
+    if (!keys.length) return `<div class="banner" data-tone="progress">${I('check')}<div class="banner-body"><p class="banner-title">Nenhum erro pendente</p><p class="banner-text">Os campos marcados foram ajustados. Revise e aprove para finalizar.</p></div></div>`;
+    const labels = (k) => SCHEMA[d.type].find((f) => f.key === k).label;
+    return `<div class="banner" data-tone="warning">${I('alert')}<div class="banner-body"><p class="banner-title">${keys.length} ${keys.length === 1 ? 'campo não passou' : 'campos não passaram'} na validação</p><p class="banner-text">A IA tentou extrair duas vezes. Compare com o original e corrija:</p><ul>${keys.map((k) => `<li><a href="#f-${k}" data-action="goto-field" data-key="${k}">${labels(k)}</a></li>`).join('')}</ul></div></div>`;
+  }
+  function currentValues(d) {
+    const vals = Object.assign({}, d.data);
+    $$('#review-form [data-field]').forEach((el) => { vals[el.dataset.field] = el.value; });
+    return vals;
+  }
+  function setFieldError(key, msg) {
+    const input = $('#f-' + key), box = $('#err-' + key);
+    if (input) input.setAttribute('aria-invalid', msg ? 'true' : 'false');
+    if (box) { const span = box.querySelector('span'); if (span) span.textContent = msg || ''; box.hidden = !msg; }
+  }
+  function refreshReviewSummary(d) {
+    const shown = state.shownErrors[d.id];
+    const s = $('#err-summary'); if (s) s.innerHTML = summaryHTML(d, shown);
+    const c = $('#tab-count'); if (c) { const n = Object.keys(shown).length; c.textContent = n; c.hidden = !n; }
+  }
+  function onReviewBlur(el) {
+    const d = curDoc(); if (!d) return;
+    const key = el.dataset.field;
+    const errs = validate(d.type, currentValues(d)).errors;
+    const shown = state.shownErrors[d.id];
+    Object.keys(SCHEMA[d.type].reduce((a, f) => (a[f.key] = 1, a), {})).forEach((k) => {
+      if (k === key || shown[k]) {
+        if (errs[k]) shown[k] = errs[k]; else delete shown[k];
+        setFieldError(k, shown[k]);
+      }
+    });
+    refreshReviewSummary(d);
+  }
+  function approve(btn) {
+    const d = curDoc(); if (!d || btn.classList.contains('is-loading')) return;
+    btn.classList.add('is-loading'); btn.setAttribute('aria-busy', 'true');
+    btn.querySelector('.lbl').textContent = 'Enviando correções…';
+    const vals = currentValues(d);
+    setTimeout(() => {
+      btn.classList.remove('is-loading'); btn.removeAttribute('aria-busy');
+      btn.querySelector('.lbl').textContent = 'Aprovar com correções';
+      const { errors } = validate(d.type, vals); // mesma regra do servidor
+      const box = $('#err-422');
+      if (Object.keys(errors).length) {
+        state.shownErrors[d.id] = Object.assign({}, errors);
+        SCHEMA[d.type].forEach((f) => setFieldError(f.key, errors[f.key]));
+        refreshReviewSummary(d);
+        const lbl = (k) => SCHEMA[d.type].find((f) => f.key === k).label;
+        box.innerHTML = `${I('alertCircle')}<div class="banner-body"><p class="banner-title">Não foi possível aprovar: correções inválidas <span class="code-chip">422</span></p><p class="banner-text">O que você digitou foi mantido. Ajuste ${Object.keys(errors).length === 1 ? 'o campo abaixo' : 'os campos abaixo'} e aprove de novo.</p><ul>${Object.keys(errors).map((k) => `<li><a href="#f-${k}" data-action="goto-field" data-key="${k}">${lbl(k)}</a>: ${esc(errors[k])}</li>`).join('')}</ul></div>`;
+        box.hidden = false;
+        if (window.matchMedia('(max-width: 960px)').matches) switchTab('campos');
+        box.focus();
+        return;
+      }
+      const changed = Object.keys(vals).filter((k) => typeof vals[k] === 'string' && vals[k] !== d.data[k]);
+      const now = new Date();
+      changed.forEach((k) => { d.corrections[k] = { was: d.data[k], by: 'Você', at: now }; });
+      d.data = vals; d.errors = {};
+      setStep(d, 'revisao', 'done', `Aprovada com ${changed.length} ${changed.length === 1 ? 'correção' : 'correções'} por você.`);
+      const fin = stepOf(d, 'finalizar'); fin.state = 'done'; fin.at = now; fin.dur = 400; fin.note = 'Resultado gravado';
+      d.status = 'concluido'; d.finishedAt = now;
+      delete state.drafts[d.id]; delete state.shownErrors[d.id];
+      toast({ tone: 'success', icon: 'check', title: `Aprovado com ${changed.length} ${changed.length === 1 ? 'correção' : 'correções'}`, text: 'Os campos corrigidos ficam protegidos.' });
+      go('result', { id: d.id });
+    }, 900);
+  }
+  function switchTab(tab) {
+    state.reviewTab = tab;
+    const split = $('.review-split'); if (split) split.dataset.tab = tab;
+    $$('.review-tabs .tab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === tab)));
+  }
+  function gotoLine(n) {
+    if (window.matchMedia('(max-width: 960px)').matches) switchTab('original');
+    const li = $('#ln-' + n); if (!li) return;
+    $$('.orig-lines li.is-target').forEach((x) => x.classList.remove('is-target'));
+    li.classList.add('is-target');
+    li.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    setTimeout(() => li.classList.remove('is-target'), 2200);
+  }
+
+  /* ---------- diálogo de rejeição ---------- */
+  const dlg = $('#dlg-reject');
+  function openReject() {
+    const ta = $('#reject-reason'); ta.value = ''; ta.setAttribute('aria-invalid', 'false');
+    $('#reject-err').hidden = true;
+    dlg.showModal();
+    requestAnimationFrame(() => requestAnimationFrame(() => ta.focus()));
+  }
+  dlg.addEventListener('close', () => {
+    const t = $('[data-action="reject-open"]') || $('#view [data-focus]');
+    if (t) t.focus();
+  });
+  function confirmReject(btn) {
+    const d = curDoc(); const ta = $('#reject-reason'), err = $('#reject-err');
+    const reason = ta.value.trim();
+    if (reason.length < 5) {
+      err.innerHTML = `${I('alertCircle')}<span>Descreva o motivo em pelo menos 5 caracteres. Ele fica registrado no histórico do documento.</span>`;
+      err.hidden = false; ta.setAttribute('aria-invalid', 'true'); ta.focus(); return;
+    }
+    btn.classList.add('is-loading'); btn.disabled = true;
+    setTimeout(() => {
+      btn.classList.remove('is-loading'); btn.disabled = false;
+      const now = new Date();
+      d.rejection = { reason, by: 'Você', at: now };
+      setStep(d, 'revisao', 'done', 'Decisão: rejeitar, por você.');
+      setStep(d, 'finalizar', 'skipped', 'Não executada');
+      d.status = 'rejeitado'; d.finishedAt = now;
+      delete state.drafts[d.id]; delete state.shownErrors[d.id];
+      dlg.close();
+      toast({ tone: 'neutral', icon: 'ban', title: 'Documento rejeitado', text: 'A decisão e o motivo foram registrados.' });
+      go('final', { id: d.id });
+    }, 700);
+  }
+
+  /* =========================================================
+     6. Estados finais (rejeitado, falhou)
+     ========================================================= */
+  function finalHTML(d) {
+    if (d.status === 'concluido') return resultHTML(d);
+    if (d.status === 'rejeitado') {
+      const r = d.rejection;
+      return `<section class="page" aria-labelledby="h-fin">
+        ${backCrumb()}
+        <article class="sheet">
+          <div class="ruler" aria-hidden="true"></div>
+          <div class="final-card">
+            <div class="page-head">
+              <p class="t-label">Registro final · <span class="mono">${d.id}</span></p>
+              <h1 class="doc-title" id="h-fin" tabindex="-1" data-focus>${esc(d.name)}</h1>
+              <div class="badges">${typeBadge(d)}${statusBadge(d.status)}</div>
+              <p class="ink-2" style="max-width:60ch;margin-top:8px">Uma pessoa revisou este documento e decidiu não aproveitar os dados extraídos. Nada foi gravado como resultado.</p>
+            </div>
+            <div class="stamp stamp--reject stamp-in" role="img" aria-label="Carimbo: rejeitado em ${fmtDate(r.at)}">
+              <span class="stamp-row">${I('ban')}<span class="stamp-word">Rejeitado</span></span>
+              <span class="stamp-sub">${fmtDateTime(r.at)}</span>
+            </div>
+          </div>
+          <div class="sheet-body" style="padding-top:0">
+            <p class="t-label" style="margin-bottom:8px">Motivo registrado</p>
+            <blockquote class="quote" style="margin:0">“${esc(r.reason)}”<p class="quote-by">${esc(r.by)} · ${fmtDateTime(r.at)}</p></blockquote>
+          </div>
+          <details class="muted-data" style="border-top:1px solid var(--c-rule)">
+            <summary>${I('chevronDown')}<span>Dados extraídos (não utilizados)</span></summary>
+            <div>${SCHEMA[d.type].map((f) => xfHTML(f, d, true)).join('')}</div>
+          </details>
+        </article>
+        <div class="badges">
+          <button type="button" class="btn btn-primary" data-action="nav" data-view="upload">${I('upload')}<span>Enviar novo documento</span></button>
+          <button type="button" class="btn btn-secondary" data-action="goto" data-view="run" data-id="${d.id}">${I('clock')}<span>Ver execução</span></button>
+        </div>
+      </section>`;
+    }
+    const f = d.failure;
+    return `<section class="page" aria-labelledby="h-fin">
+      ${backCrumb()}
+      <article class="sheet">
+        <div class="ruler" aria-hidden="true"></div>
+        <div class="final-card">
+          <div class="page-head">
+            <p class="t-label">Registro final · <span class="mono">${d.id}</span></p>
+            <h1 class="doc-title" id="h-fin" tabindex="-1" data-focus>${esc(d.name)}</h1>
+            <div class="badges">${typeBadge(d)}${statusBadge(d.status)}</div>
+          </div>
+          <div class="stamp stamp--fail stamp-in" role="img" aria-label="Carimbo: falhou em ${fmtDate(d.finishedAt || d.created)}">
+            <span class="stamp-row">${I('alertCircle')}<span class="stamp-word">Falhou</span></span>
+            <span class="stamp-sub">${fmtDateTime(d.finishedAt || d.created)}</span>
+          </div>
+        </div>
+        <div class="sheet-body od-stack" style="--od-gap:24px;padding-top:0">
+          <div class="banner" data-tone="danger">${I('alertCircle')}<div class="banner-body"><p class="banner-title">A execução parou na etapa ${esc(f.step)}</p><p class="banner-text">${esc(f.message)}</p><p class="banner-text">Código: <span class="code-chip">${f.code}</span> · execução <span class="mono">${d.run}</span></p></div></div>
+          <div class="od-stack">
+            <p class="t-label">O que fazer</p>
+            <ul class="todo">
+              <li>Confirme se o arquivo é um contrato, uma fatura ou uma proposta comercial. Outros tipos não têm extração.</li>
+              <li>Se for um PDF digitalizado, exporte de novo com texto selecionável (OCR) antes de enviar.</li>
+              <li>Envie de novo. Cada envio cria uma execução nova; esta fica registrada como falha.</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+      <div class="badges">
+        <button type="button" class="btn btn-primary" data-action="nav" data-view="upload">${I('upload')}<span>Enviar outro arquivo</span></button>
+        <button type="button" class="btn btn-secondary" data-action="goto" data-view="run" data-id="${d.id}">${I('clock')}<span>Ver execução</span></button>
+      </div>
+    </section>`;
+  }
+
+  /* =========================================================
+     Ações do resultado
+     ========================================================= */
+  function exportJSON(d) {
+    const out = { id: d.id, execucao: d.run, arquivo: d.name, tipo: d.type, confianca: Number(d.confidence.toFixed(2)), status: d.status, dados: d.data, correcoes_humanas: Object.fromEntries(Object.entries(d.corrections).map(([k, c]) => [k, { valor_extraido: c.was, por: c.by, em: c.at.toISOString() }])) };
+    const txt = JSON.stringify(out, null, 2);
+    const ok = () => toast({ tone: 'success', icon: 'copy', title: 'JSON copiado', text: `${Object.keys(d.data).length} campos de ${d.name}` });
+    const fail = () => toast({ tone: 'danger', icon: 'alertCircle', title: 'Não foi possível copiar', text: 'O navegador bloqueou a área de transferência nesta visualização.' });
+    try { navigator.clipboard.writeText(txt).then(ok, fail); } catch (e) { fail(); }
+  }
+  function reprocess(btn, d) {
+    if (btn.classList.contains('is-loading')) return;
+    btn.classList.add('is-loading'); btn.setAttribute('aria-busy', 'true');
+    setTimeout(() => {
+      btn.classList.remove('is-loading'); btn.removeAttribute('aria-busy');
+      const kept = Object.keys(d.corrections);
+      $$('#xf-list .xf').forEach((row) => { if (!kept.includes(row.dataset.field)) { row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash'); } });
+      toast({ tone: 'success', icon: 'refresh', title: 'Extração reprocessada', text: kept.length ? `${kept.length} ${kept.length === 1 ? 'campo corrigido manteve' : 'campos corrigidos mantiveram'} o valor revisado.` : 'Nenhum valor mudou.' });
+    }, 1200);
+  }
+
+  /* =========================================================
+     Eventos (delegados a partir de âncoras estáveis)
+     ========================================================= */
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-action]');
+    if (!t) {
+      const row = e.target.closest('tr[data-row]');
+      if (row) openDoc(row.dataset.row);
+      return;
+    }
+    const a = t.dataset.action;
+    if (a === 'nav') {
+      e.preventDefault();
+      const v = t.dataset.view;
+      if (v === 'fila') { state.filters = { type: 'todos', status: 'revisao' }; go('list'); }
+      else if (v === 'list') { if (!t.dataset.keep && state.filters.status === 'revisao') state.filters.status = 'todos'; go('list'); }
+      else go(v);
+    }
+    else if (a === 'open') openDoc(t.dataset.id);
+    else if (a === 'goto') go(t.dataset.view, { id: t.dataset.id });
+    else if (a === 'theme') toggleTheme();
+    else if (a === 'pick') { const inp = $('#file-input'); if (inp) inp.click(); }
+    else if (a === 'sample') {
+      const name = t.dataset.sample === 'contrato' ? 'exemplo-contrato-consultoria-divergente.pdf' : 'exemplo-fatura-nf-004571.pdf';
+      startUpload({ name, size: t.dataset.sample === 'contrato' ? 612352 : 184320, ext: 'pdf' }, t.dataset.sample);
+    }
+    else if (a === 'cancel-upload') {
+      clearInterval(state.upload.timer);
+      state.upload = { state: 'idle', file: null, progress: 0, timer: null };
+      refreshDropzone();
+      const b = $('#dropzone [data-action="pick"]'); if (b) b.focus();
+      toast({ tone: 'neutral', icon: 'x', title: 'Envio cancelado' });
+    }
+    else if (a === 'filter') {
+      state.filters[t.dataset.key] = t.dataset.value;
+      const h = $('#h-list'); if (h) h.textContent = state.filters.status === 'revisao' ? 'Fila de revisão' : 'Documentos';
+      updateListRegion(true); renderNav();
+    }
+    else if (a === 'clear-filters') {
+      state.filters = { type: 'todos', status: 'todos' };
+      updateListRegion(true); renderNav();
+      const first = $('#filters .chip'); if (first) first.focus();
+    }
+    else if (a === 'tab') switchTab(t.dataset.tab);
+    else if (a === 'goto-line') gotoLine(t.dataset.line);
+    else if (a === 'goto-field') {
+      e.preventDefault();
+      if (window.matchMedia('(max-width: 960px)').matches) switchTab('campos');
+      const inp = $('#f-' + t.dataset.key);
+      if (inp) { inp.scrollIntoView({ block: 'center' }); inp.focus({ preventScroll: true }); }
+    }
+    else if (a === 'approve') approve(t);
+    else if (a === 'reject-open') openReject();
+    else if (a === 'reject-cancel') dlg.close();
+    else if (a === 'reject-confirm') confirmReject(t);
+    else if (a === 'export') exportJSON(byId(t.dataset.id));
+    else if (a === 'reprocess') reprocess(t, byId(t.dataset.id));
+  });
+
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'file-input') { handleFiles(e.target.files); e.target.value = ''; }
+  });
+  document.addEventListener('input', (e) => {
+    const el = e.target;
+    if (el.dataset && el.dataset.field && state.view === 'review') {
+      const d = curDoc(); const draft = draftFor(d);
+      draft[el.dataset.field] = el.value;
+      const chg = $('#chg-' + el.dataset.field); if (chg) chg.hidden = el.value === (d.data[el.dataset.field] || '');
+    }
+    if (el.id === 'reject-reason' && el.getAttribute('aria-invalid') === 'true' && el.value.trim().length >= 5) {
+      el.setAttribute('aria-invalid', 'false'); $('#reject-err').hidden = true;
+    }
+  });
+  document.addEventListener('focusout', (e) => {
+    const el = e.target;
+    if (el.dataset && el.dataset.field && state.view === 'review' && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) onReviewBlur(el);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('f-input')) { e.preventDefault(); onReviewBlur(e.target); }
+    if (e.target.matches && e.target.matches('.review-tabs .tab') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      const next = state.reviewTab === 'campos' ? 'original' : 'campos'; switchTab(next); $(`#tab-${next}`).focus();
+    }
+  });
+
+  /* arrastar e soltar */
+  const inDZ = (e) => state.view === 'upload' && e.target.closest && e.target.closest('#dropzone');
+  document.addEventListener('dragenter', (e) => {
+    if (!inDZ(e) || state.upload.state === 'uploading') return;
+    e.preventDefault(); dragDepth++;
+    if (state.upload.state !== 'dragging') { state.upload = { state: 'dragging', file: null, progress: 0 }; refreshDropzone(); }
+  });
+  document.addEventListener('dragover', (e) => { if (state.view === 'upload') e.preventDefault(); });
+  document.addEventListener('dragleave', (e) => {
+    if (state.upload.state !== 'dragging') return;
+    const dz = $('#dropzone');
+    if (dz && e.relatedTarget && dz.contains(e.relatedTarget)) return;
+    dragDepth = 0; state.upload = { state: 'idle', file: null, progress: 0 }; refreshDropzone();
+  });
+  document.addEventListener('drop', (e) => {
+    if (state.view !== 'upload') return;
+    e.preventDefault(); dragDepth = 0;
+    if (state.upload.state === 'uploading') return;
+    if (!e.target.closest('#dropzone')) { state.upload = { state: 'idle', file: null, progress: 0 }; refreshDropzone(); return; }
+    state.upload = { state: 'idle', file: null, progress: 0 };
+    refreshDropzone();
+    handleFiles(e.dataTransfer && e.dataTransfer.files);
+  });
+
+  /* tema */
+  function paintTheme() {
+    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    $$('[data-action="theme"]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(dark));
+      const ico = b.querySelector('.theme-ico'); if (ico) ico.innerHTML = I(dark ? 'sun' : 'moon');
+      const lbl = b.querySelector('.theme-label'); if (lbl) lbl.textContent = dark ? 'Tema claro' : 'Tema escuro';
+      if (!lbl) b.setAttribute('aria-label', dark ? 'Usar tema claro' : 'Usar tema escuro');
+    });
+  }
+  function toggleTheme() {
+    const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('dokus-theme', next); } catch (e) { /* visualização sem storage: fica em memória */ }
+    paintTheme();
+  }
+
+  /* início */
+  window.DokusIcons.hydrateIcons();
+  paintTheme();
+  renderNav();
+  go('upload', { focus: false });
+})();
+</script>
+</body>
+</html>
