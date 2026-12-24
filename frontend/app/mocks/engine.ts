@@ -58,7 +58,7 @@ const reviewPath: Job[] = [
   extract,
   (d) => {
     d.errors = validate(d.documentType, d.data).errors
-    const labels = Object.keys(d.errors).map(k => fieldLabel(d.documentType, k).toLowerCase())
+    const labels = Object.keys(d.errors).map(k => fieldLabel(d.documentType, k))
     setStep(d, 'validate', 'failed', `${labels.length} regras falharam: ${labels.join(' e ')}.`)
     const at = d.steps.findIndex(s => s.key === 'validate')
     d.steps.splice(at + 1, 0, { key: 'retry', state: 'pending', isNew: true } satisfies Step)
