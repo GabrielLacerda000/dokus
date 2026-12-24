@@ -21,13 +21,17 @@ uv run alembic upgrade head      # apply migrations (once alembic/ is initialize
 uv run uvicorn app.main:app --reload --loop app.loop:selector_loop_factory         # serve the API
 ```
 
-The backend is an unpackaged app in `backend/app/`, run with `uvicorn app.main:app` (`[tool.uv] package = false`). The frontend in `frontend/` (Nuxt 4 + TypeScript, `ssr: false`, standard Nuxt directory structure, Tailwind CSS 4) is a skeleton with no features yet. Vitest is planned but not set up. Run everything from `frontend/`; in development `/api` is proxied to the backend on port 8000.
+The backend is an unpackaged app in `backend/app/`, run with `uvicorn app.main:app` (`[tool.uv] package = false`). The frontend in `frontend/` (Nuxt 4 + TypeScript, `ssr: false`, standard Nuxt directory structure, Tailwind CSS 4) has all the screens, running on mock data (`app/mocks/`) until the API exists; `app/composables/useDocuments.ts` is the place to swap in REST calls. Vitest is planned but not set up. Run everything from `frontend/`; in development `/api` is proxied to the backend on port 8000.
 
 ```bash
 pnpm install
 pnpm dev      # http://localhost:3000
 pnpm build
 ```
+
+## Design
+
+Read `DESIGN.md` before creating or changing any screen: tokens, component classes and UI rules. `docs/design/prototype.html` is the original prototype.
 
 ## Architecture (from the PRD)
 

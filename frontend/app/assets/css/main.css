@@ -1,1 +1,30 @@
 @import "tailwindcss";
+
+/* Design tokens — see DESIGN.md at the repo root. */
+@import "./tokens.css";
+@import "./components.css" layer(components);
+@import "./layout.css" layer(components);
+
+/* Exposes the tokens as Tailwind utilities (bg-sheet, text-ink-2, rounded-field...). */
+@theme inline {
+  --color-desk: var(--c-desk);
+  --color-sheet: var(--c-sheet);
+  --color-sheet-sunk: var(--c-sheet-sunk);
+  --color-sheet-hover: var(--c-sheet-hover);
+  --color-ink: var(--c-ink);
+  --color-ink-2: var(--c-ink-2);
+  --color-ink-3: var(--c-ink-3);
+  --color-rule: var(--c-rule);
+  --color-rule-strong: var(--c-rule-strong);
+  --color-action: var(--c-action);
+  --color-action-soft: var(--c-action-soft);
+  --color-success: var(--c-success);
+  --color-warning: var(--c-warning);
+  --color-danger: var(--c-danger);
+  --color-progress: var(--c-progress);
+  --color-neutral-status: var(--c-neutral);
+  --color-annot: var(--c-annot);
+  --radius-sheet: var(--r-1);
+  --radius-field: var(--r-2);
+  --radius-panel: var(--r-3);
+}

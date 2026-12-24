@@ -1,0 +1,153 @@
+/* =========================================================
+   Dokus — tokens
+   Metáfora: mesa de análise de documentos.
+   Papel frio e neutro, tinta, régua, margem de anotação, carimbo.
+   Uma única cor de ação (azul-tinta). Demais cores = status.
+   ========================================================= */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* ---------- Superfícies (papel) ---------- */
+  --c-desk:        #eef0f1; /* mesa: fundo da página */
+  --c-sheet:       #ffffff; /* folha: superfícies de leitura */
+  --c-sheet-sunk:  #f5f6f7; /* folha rebaixada: cabeçalhos, campos */
+  --c-sheet-hover: #f0f2f4;
+
+  /* ---------- Tinta (texto) ---------- */
+  --c-ink:   #15181c; /* texto principal        17.8:1 na folha */
+  --c-ink-2: #434a52; /* texto secundário        8.9:1 */
+  --c-ink-3: #5f6770; /* metadados               5.7:1 */
+  --c-ink-inverse: #ffffff;
+
+  /* ---------- Linhas (régua, bordas) ---------- */
+  --c-rule:        #d6dadd;
+  --c-rule-strong: #aab1b8;
+  --c-tick:        #c3c9ce;
+
+  /* ---------- Ação (única cor de ação) ---------- */
+  --c-action:        #2140a6; /* 8.9:1 na folha */
+  --c-action-hover:  #19318a;
+  --c-action-active: #132669;
+  --c-action-on:     #ffffff;
+  --c-action-soft:   #e7ebf7;
+  --c-focus:         #2140a6;
+
+  /* ---------- Status (só status) ---------- */
+  --c-success:      #1b6a38; --c-success-bg: #e4f1e8; --c-success-line: #8cc4a0;
+  --c-warning:      #845000; --c-warning-bg: #fbefd9; --c-warning-line: #dcb36a;
+  --c-danger:       #b0231a; --c-danger-bg:  #fbe5e3; --c-danger-line:  #e39a94;
+  --c-progress:     #0b5b69; --c-progress-bg:#dff0f2; --c-progress-line:#86c3cc;
+  --c-neutral:      #4f5760; --c-neutral-bg: #eceef0; --c-neutral-line: #c3c9ce;
+
+  /* Anotação humana (grafite de lápis) — não é status, é autoria */
+  --c-annot:      #3c3f8f;
+  --c-annot-bg:   #eeeef8;
+  --c-annot-line: #9a9dd0;
+
+  --c-highlight: #fff2b8; /* marca-texto no documento original */
+  --c-scrim: rgb(14 16 19 / 0.48);
+
+  /* ---------- Tipografia ---------- */
+  --font-display: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+  --font-ui:      "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono:    "IBM Plex Mono", ui-monospace, "Cascadia Mono", Menlo, monospace;
+
+  /* escala ~1,25 arredondada */
+  --t-12: 0.75rem;  /* micro, régua */
+  --t-14: 0.875rem; /* legenda, metadado */
+  --t-16: 1rem;     /* corpo */
+  --t-18: 1.125rem; /* corpo de leitura */
+  --t-20: 1.25rem;  /* subtítulo */
+  --t-24: 1.5rem;   /* título de seção */
+  --t-32: 2rem;     /* título de tela */
+  --t-40: 2.5rem;   /* display */
+
+  --lh-tight: 1.2;
+  --lh-snug:  1.35;
+  --lh-body:  1.55;
+
+  --w-regular: 400;
+  --w-medium:  500;
+  --w-semi:    600;
+
+  /* ---------- Espaçamento: múltiplos de 8 (4 = meio passo) ---------- */
+  --s-half: 4px;
+  --s-1: 8px;
+  --s-2: 16px;
+  --s-3: 24px;
+  --s-4: 32px;
+  --s-5: 40px;
+  --s-6: 48px;
+  --s-8: 64px;
+  --s-10: 80px;
+
+  /* ---------- Forma ---------- */
+  --r-1: 2px;  /* folhas, tabelas */
+  --r-2: 4px;  /* campos, botões */
+  --r-3: 8px;  /* painéis, diálogos */
+  --r-pill: 999px;
+
+  --line: 1px;
+  --line-2: 2px;
+
+  /* Sem sombras flutuantes: profundidade vem do papel sobre a mesa */
+  --elev-sheet: 0 0 0 1px var(--c-rule);
+  --elev-lift:  0 0 0 1px var(--c-rule), 0 8px 24px rgb(20 24 28 / 0.10);
+
+  /* ---------- Movimento ---------- */
+  --m-fast: 150ms;
+  --m-base: 220ms;
+  --m-slow: 320ms;
+  --m-exit: 140ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-in:  cubic-bezier(0.5, 0, 0.8, 0.3);
+
+  /* ---------- Layout ---------- */
+  --sidebar-w: 248px;
+  --content-max: 1120px;
+  --tap: 44px;
+}
+
+/* ---------- Tema escuro: escolhido de forma independente ---------- */
+:root[data-theme="dark"],
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --c-desk:        #0f1114;
+  --c-sheet:       #181b1f;
+  --c-sheet-sunk:  #1e2227;
+  --c-sheet-hover: #23282d;
+
+  --c-ink:   #eceef0; /* 14.9:1 */
+  --c-ink-2: #b9bfc6; /*  9.3:1 */
+  --c-ink-3: #8f97a0; /*  5.8:1 */
+  --c-ink-inverse: #0f1114;
+
+  --c-rule:        #2e3339;
+  --c-rule-strong: #4a5159;
+  --c-tick:        #3a4047;
+
+  --c-action:        #8ea6ff; /* 7.4:1 */
+  --c-action-hover:  #aabcff;
+  --c-action-active: #c3d0ff;
+  --c-action-on:     #0b1433;
+  --c-action-soft:   #1c2442;
+  --c-focus:         #aabcff;
+
+  --c-success: #74d095; --c-success-bg: #14281b; --c-success-line: #2f6b44;
+  --c-warning: #e9b862; --c-warning-bg: #2c2313; --c-warning-line: #75592a;
+  --c-danger:  #ff8f86; --c-danger-bg:  #331a19; --c-danger-line:  #7d3a35;
+  --c-progress:#68c8d6; --c-progress-bg:#112a2e; --c-progress-line:#2c6670;
+  --c-neutral: #aab1b8; --c-neutral-bg: #23272c; --c-neutral-line: #454c54;
+
+  --c-annot:      #b3b6ff;
+  --c-annot-bg:   #1f2140;
+  --c-annot-line: #4f5394;
+
+  --c-highlight: #4a3f12;
+  --c-scrim: rgb(0 0 0 / 0.62);
+
+  --elev-lift: 0 0 0 1px var(--c-rule-strong), 0 8px 24px rgb(0 0 0 / 0.45);
+}
