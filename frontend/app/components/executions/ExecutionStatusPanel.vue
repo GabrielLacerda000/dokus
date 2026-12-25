@@ -6,7 +6,7 @@ defineProps<{ doc: DocumentRecord }>()
 
 <template>
   <div>
-    <AppBanner v-if="doc.status === 'running'" tone="progress" icon="clock" title="Em andamento">
+    <AppBanner v-if="isInProgress(doc)" tone="progress" icon="clock" :title="STATUSES[doc.status].label">
       <p class="banner-text">Esta tela se atualiza sozinha. Você pode sair dela; o documento continua sendo processado.</p>
     </AppBanner>
     <template v-else-if="doc.status === 'awaiting_review'">
@@ -20,7 +20,7 @@ defineProps<{ doc: DocumentRecord }>()
     </div>
     <template v-else-if="doc.status === 'failed'">
       <AppBanner tone="danger" icon="alertCircle" title="A execução falhou">
-        <p class="banner-text">Parou na etapa {{ doc.failure?.step }}.</p>
+        <p class="banner-text">O processamento parou antes de terminar.</p>
       </AppBanner>
       <div class="aside-actions mt-4"><BaseButton :to="executionPath(doc)" variant="secondary" block>Ver detalhes da falha</BaseButton></div>
     </template>

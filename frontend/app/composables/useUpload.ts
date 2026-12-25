@@ -1,42 +1,48 @@
-import type { Sample } from '~/mocks/engine'
+import contractUrl from '../../../samples/contrato_trap_datas_invertidas.txt?url'
+import invoiceUrl from '../../../samples/fatura_servicos_ti.pdf?url'
 
 const MAX_BYTES = 10 * 1024 * 1024
 
-interface PendingFile { name: string, size: number, extension: string }
+// Real files from the repository's sample set.
+const SAMPLES = {
+  invoice: { url: invoiceUrl, name: 'fatura_servicos_ti.pdf', type: 'application/pdf' },
+  contract: { url: contractUrl, name: 'contrato_trap_datas_invertidas.txt', type: 'text/plain' },
+}
 
-/** File checks and upload progress behind the dropzone. */
+/** File checks and the request behind the dropzone. */
 export function useUpload() {
   const state = ref<'idle' | 'dragging' | 'uploading' | 'error'>('idle')
-  const file = ref<PendingFile | null>(null)
-  const progress = ref(0)
+  const file = ref<{ name: string, size?: number } | null>(null)
   const error = ref({ title: '', text: '' })
-  const { upload } = useDocuments()
+  const { refresh } = useDocuments()
   const { toast } = useToasts()
-  let timer: ReturnType<typeof setInterval> | undefined
+  let left = false
 
-  onBeforeUnmount(() => clearInterval(timer))
-
-  const percent = computed(() => Math.min(100, Math.round(progress.value)))
+  onBeforeUnmount(() => { left = true })
 
   function fail(title: string, text: string) {
     error.value = { title, text }
     state.value = 'error'
   }
 
-  function start(next: PendingFile, sample?: Sample) {
-    clearInterval(timer)
-    file.value = next
-    progress.value = 0
+  /** `read` produces the file to send; a sample has to be downloaded first. */
+  async function start(name: string, read: () => Promise<File>) {
+    file.value = { name }
     state.value = 'uploading'
-    timer = setInterval(() => {
-      progress.value += 9 + Math.random() * 14
-      if (progress.value < 100) return
-      clearInterval(timer)
+    try {
+      const picked = await read()
+      file.value = { name, size: picked.size }
+      const doc = await api.uploadDocument(picked)
       state.value = 'idle'
-      const doc = upload(next, sample)
       toast({ tone: 'success', icon: 'check', title: 'Arquivo enviado', text: 'A execução começou. Você pode sair desta tela.' })
-      navigateTo(`/executions/${doc.executionId}`)
-    }, 170)
+      refresh()
+      if (!left) await navigateTo(`/executions/${doc.executionId}`)
+    }
+    catch (e) {
+      const { title, text } = asApiError(e)
+      fail(title, text)
+      if (left) toast({ tone: 'danger', icon: 'alertCircle', title, text: name })
+    }
   }
 
   function handleFiles(list?: FileList | null) {
@@ -47,7 +53,7 @@ export function useUpload() {
     if (extension !== 'pdf' && extension !== 'txt') return fail('Formato não aceito', `“${f.name}” não é PDF nem TXT. Exporte o documento como PDF com texto selecionável ou como TXT.`)
     if (f.size > MAX_BYTES) return fail('Arquivo acima do limite', `“${f.name}” tem ${formatSize(f.size)}. O limite é 10 MB; divida o documento ou reduza as imagens.`)
     if (f.size === 0) return fail('Arquivo vazio', `“${f.name}” não tem conteúdo. Confira se o arquivo foi salvo corretamente.`)
-    start({ name: f.name, size: f.size, extension })
+    start(f.name, async () => f)
   }
 
   function setDragging(dragging: boolean) {
@@ -56,16 +62,15 @@ export function useUpload() {
     else if (state.value === 'dragging') state.value = 'idle'
   }
 
-  function cancel() {
-    clearInterval(timer)
-    state.value = 'idle'
-    toast({ tone: 'neutral', icon: 'x', title: 'Envio cancelado' })
+  function useSample(sample: keyof typeof SAMPLES) {
+    if (state.value === 'uploading') return
+    const { url, name, type } = SAMPLES[sample]
+    start(name, async () => {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error(`sample not available: ${name}`)
+      return new File([await response.blob()], name, { type })
+    })
   }
 
-  function useSample(sample: Sample) {
-    if (sample === 'contract') start({ name: 'exemplo-contrato-consultoria-divergente.pdf', size: 612352, extension: 'pdf' }, sample)
-    else start({ name: 'exemplo-fatura-nf-004571.pdf', size: 184320, extension: 'pdf' }, sample)
-  }
-
-  return { state, file, percent, error, handleFiles, setDragging, cancel, useSample }
+  return { state, file, error, handleFiles, setDragging, useSample }
 }

@@ -29,6 +29,8 @@ export default defineNuxtConfig({
   },
   vite: {
     plugins: [tailwindcss()],
+    // The upload screen's sample buttons import files from the repository's sample set.
+    server: { fs: { allow: ['../samples'] } },
   },
   nitro: {
     // Development only: forwards /api to FastAPI, so the backend needs no CORS.

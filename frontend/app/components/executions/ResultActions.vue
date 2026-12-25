@@ -10,7 +10,7 @@ async function copyJson() {
   const d = props.doc
   const json = JSON.stringify({
     id: d.id, execution_id: d.executionId, filename: d.filename, document_type: d.documentType,
-    confidence: Number(d.confidence.toFixed(2)), status: d.status, data: d.data, corrections: d.corrections,
+    status: d.status, data: d.data, corrections: d.corrections,
   }, null, 2)
   try {
     await navigator.clipboard.writeText(json)

@@ -22,7 +22,7 @@ defineProps<{ documents: DocumentRecord[], loading?: boolean }>()
       <tr v-for="d in documents" :key="d.id" class="is-link" @click="navigateTo(executionPath(d))">
         <td class="c-name">
           <button type="button" class="row-link">
-            <span class="name od-truncate">{{ d.filename }}</span><span class="meta">{{ d.id }} · {{ formatSize(d.size) }}</span>
+            <span class="name od-truncate">{{ d.filename }}</span><span class="meta">{{ shortId(d.id) }} · {{ d.extension.toUpperCase() }}</span>
           </button>
         </td>
         <td class="c-type"><TypeBadge :doc="d" /></td>

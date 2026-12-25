@@ -1,4 +1,4 @@
-import type { DocumentRecord, DocumentType, ExecutionStatus, FieldDef, Step, StepKey, StepState } from '~~/shared/types/documents'
+import type { DocumentRecord, DocumentType, ExecutionStatus, FieldDef, StepKey, StepState } from '~~/shared/types/documents'
 import type { IconName } from './icons'
 
 export const TYPES: Record<DocumentType, { label: string, code: string }> = {
@@ -17,25 +17,25 @@ export const STATUSES: Record<ExecutionStatus, { label: string, tone: string, ic
   failed: { label: 'Falhou', tone: 'danger', icon: 'alertCircle' },
 }
 
+export const POLL_MS = 1500
+
 export const STEP_LABELS: Record<StepKey, string> = {
-  classify: 'Classificar',
-  extract: 'Extrair',
-  validate: 'Validar',
-  retry: 'Nova tentativa',
+  queue: 'Na fila',
+  processing: 'Processamento automático',
   review: 'Revisão humana',
-  finalize: 'Finalizar',
+  finalize: 'Resultado',
 }
 
 export const STEP_ICONS: Record<StepState, IconName> = {
   pending: 'dot', active: 'loader', done: 'check', failed: 'x', waiting: 'user', skipped: 'minus',
 }
 
-const STEP_STATE_LABELS: Record<StepState, string> = {
+export const STEP_STATE_LABELS: Record<StepState, string> = {
   pending: 'Pendente', active: 'Em andamento', done: 'Concluída', failed: 'Falhou', waiting: 'Aguardando revisão', skipped: 'Não executada',
 }
 
-export const stepStateLabel = (s: Step) =>
-  s.state === 'skipped' && s.note === 'Não necessária' ? 'Não necessária' : STEP_STATE_LABELS[s.state]
+/** Ids are UUIDs; the start is enough to tell rows apart. */
+export const shortId = (id: string) => id.slice(0, 8)
 
 export const SCHEMAS: Record<DocumentType, FieldDef[]> = {
   invoice: [

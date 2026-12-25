@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const { state, file, percent, error, handleFiles, setDragging, cancel, useSample } = useUpload()
+const { state, file, error, handleFiles, setDragging, useSample } = useUpload()
 const input = useTemplateRef('input')
 
 function onPick(event: Event) {
@@ -41,10 +41,9 @@ onBeforeUnmount(() => {
           <AppIcon name="fileText" />
           <div class="dz-file-meta">
             <span class="od-truncate" style="font-weight: 500">{{ file.name }}</span>
-            <span class="mono t-caption muted">{{ formatSize(file.size) }} · {{ percent }}%</span>
-            <span class="progress" role="progressbar" aria-label="Progresso do envio" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="percent"><span :style="{ '--p': percent / 100 }" /></span>
+            <span v-if="file.size" class="mono t-caption muted">{{ formatSize(file.size) }}</span>
           </div>
-          <BaseButton variant="ghost" @click="cancel">Cancelar</BaseButton>
+          <AppIcon name="loader" class="spin" />
         </div>
         <p class="dz-hint">Não feche esta página até o envio terminar.</p>
       </template>

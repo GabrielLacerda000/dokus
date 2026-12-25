@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest'
+import { createDokusApi } from '../app/api/client'
+
+type Reply = { status?: number, body?: unknown }
+
+/** Stands in for the network: answers each request with the next reply and records it. */
+function fakeFetch(...replies: (Reply | Error)[]) {
+  const requests: { url: string, init?: RequestInit }[] = []
+  const fetch = async (url: string, init?: RequestInit) => {
+    requests.push({ url, init })
+    const reply = replies.shift()
+    if (!reply) throw new Error(`unexpected request: ${url}`)
+    if (reply instanceof Error) throw reply
+    return new Response(JSON.stringify(reply.body ?? {}), { status: reply.status ?? 200 })
+  }
+  return { fetch, requests }
+}
+
+const documentRead = (over: Record<string, unknown> = {}) => ({
+  id: 'd1', filename: 'fatura.pdf', mime_type: 'application/pdf', document_type: 'invoice',
+  status: 'completed', execution_id: 'e1', created_at: '2026-12-20T10:00:00Z', ...over,
+})
+
+describe('listDocuments', () => {
+  it('returns the Documents of every page', async () => {
+    const { fetch, requests } = fakeFetch(
+      { body: { items: [documentRead()], next_cursor: 'a b=' } },
+      { body: { items: [documentRead({ id: 'd2', execution_id: 'e2', document_type: null, status: 'pending', mime_type: 'text/plain' })], next_cursor: null } },
+    )
+
+    const documents = await createDokusApi(fetch).listDocuments()
+
+    expect(requests.map(r => r.url)).toEqual(['/api/documents?limit=200', '/api/documents?limit=200&cursor=a%20b%3D'])
+    expect(documents).toMatchObject([
+      { id: 'd1', executionId: 'e1', filename: 'fatura.pdf', extension: 'pdf', documentType: 'invoice', classified: true, status: 'completed', createdAt: new Date('2026-12-20T10:00:00Z') },
+      { id: 'd2', executionId: 'e2', extension: 'txt', documentType: 'unknown', classified: false, status: 'pending' },
+    ])
+  })
+})
+
+describe('uploadDocument', () => {
+  const file = new File(['conteudo'], 'contrato.txt', { type: 'text/plain' })
+
+  it('sends the file and returns the Document with its pending Execution', async () => {
+    const { fetch, requests } = fakeFetch({ status: 202, body: documentRead({ status: 'pending', document_type: null }) })
+
+    const document = await createDokusApi(fetch).uploadDocument(file)
+
+    expect(requests[0]).toMatchObject({ url: '/api/documents', init: { method: 'POST' } })
+    const sent = (requests[0]!.init!.body as FormData).get('file') as File
+    expect([sent.name, await sent.text()]).toEqual(['contrato.txt', 'conteudo'])
+    expect(document).toMatchObject({ executionId: 'e1', status: 'pending' })
+  })
+
+  it.each([
+    [422, 'Only PDF and plain text (TXT) files are supported', 'Formato não aceito'],
+    [413, 'File exceeds the maximum size of 10 MB', 'Arquivo acima do limite'],
+    [413, 'Document text exceeds the maximum of 200000 characters', 'Texto longo demais'],
+    [422, 'The PDF has no extractable text (scanned PDFs are not supported)', 'PDF sem texto selecionável'],
+    [422, 'The PDF could not be read', 'PDF ilegível'],
+    [422, 'The file has no text content', 'Arquivo sem texto'],
+    [422, 'something new', 'Arquivo recusado'],
+  ])('explains a %i "%s" rejection in Portuguese', async (status, detail, title) => {
+    const { fetch } = fakeFetch({ status, body: { detail } })
+
+    await expect(createDokusApi(fetch).uploadDocument(file)).rejects.toMatchObject({ kind: 'rejected', title, text: expect.stringMatching(/\S/) })
+  })
+})
+
+describe('an unreachable API', () => {
+  it.each([
+    ['the network fails', new TypeError('fetch failed')],
+    ['the server answers 500', { status: 500 }],
+  ])('is reported as unavailable when %s, not as an empty list', async (_case, reply) => {
+    const { fetch } = fakeFetch(reply)
+
+    await expect(createDokusApi(fetch).listDocuments()).rejects.toMatchObject({ kind: 'unavailable' })
+  })
+})
+
+const executionRead = (over: Record<string, unknown> = {}) => ({
+  id: 'e1', document_id: 'd1', status: 'completed', document_type: 'invoice', issues: [], error: null,
+  created_at: '2026-12-20T10:00:00Z', completed_at: null, ...over,
+})
+
+describe('getExecution', () => {
+  const read = async (execution: Record<string, unknown>) => {
+    const { fetch, requests } = fakeFetch({ body: executionRead(execution) }, { body: documentRead() })
+    const record = await createDokusApi(fetch).getExecution(String(execution.id ?? 'e1'))
+    return { record, urls: requests.map(r => r.url) }
+  }
+
+  it('combines the Execution with its Document', async () => {
+    const { record, urls } = await read({
+      status: 'awaiting_review',
+      issues: [{ field: 'end_date', reason: 'end date before start date', extracted_value: '2023-09-01' }],
+    })
+
+    expect(urls).toEqual(['/api/executions/e1', '/api/documents/d1'])
+    expect(record).toMatchObject({ id: 'd1', executionId: 'e1', filename: 'fatura.pdf', status: 'awaiting_review', errors: { end_date: 'end date before start date' } })
+  })
+
+  it('reports the status and times of the Execution asked for, not of the latest one', async () => {
+    const { record } = await read({ id: 'e0', status: 'failed', completed_at: '2026-12-20T10:01:00Z' })
+
+    expect(record).toMatchObject({ executionId: 'e0', status: 'failed', finishedAt: new Date('2026-12-20T10:01:00Z') })
+  })
+
+  it.each([404, 422])('reports an unknown id (%i) as not found', async (status) => {
+    const { fetch } = fakeFetch({ status, body: { detail: 'x' } })
+
+    await expect(createDokusApi(fetch).getExecution('nope')).rejects.toMatchObject({ kind: 'not_found' })
+  })
+
+  // Only the status is known, so no step claims more progress than it implies.
+  it.each([
+    ['pending', 'queue:active processing:pending review:pending finalize:pending'],
+    ['running', 'queue:done processing:active review:pending finalize:pending'],
+    ['awaiting_review', 'queue:done processing:done review:waiting finalize:pending'],
+    ['completed', 'queue:done processing:done finalize:done'],
+    ['rejected', 'queue:done processing:done review:done finalize:skipped'],
+    ['failed', 'queue:done processing:failed finalize:skipped'],
+  ])('derives the pipeline of a %s Execution from its status', async (status, expected) => {
+    const { record } = await read({ status })
+
+    expect(record.steps.map(s => `${s.key}:${s.state}`).join(' ')).toBe(expected)
+  })
+})

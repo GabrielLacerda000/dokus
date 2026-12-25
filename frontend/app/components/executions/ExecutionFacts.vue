@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import type { DocumentRecord } from '~~/shared/types/documents'
 
-const props = defineProps<{ doc: DocumentRecord }>()
-const tries = computed(() => props.doc.steps.some(s => s.key === 'retry') ? 2 : 1)
+defineProps<{ doc: DocumentRecord }>()
 </script>
 
 <template>
@@ -11,8 +10,7 @@ const tries = computed(() => props.doc.steps.some(s => s.key === 'retry') ? 2 : 
       <div><dt>Documento</dt><dd class="mono">{{ doc.id }}</dd></div>
       <div><dt>Execução</dt><dd class="mono">{{ doc.executionId }}</dd></div>
       <div><dt>Enviado em</dt><dd class="mono">{{ formatDateTime(doc.createdAt) }}</dd></div>
-      <div><dt>Tamanho</dt><dd class="mono">{{ formatSize(doc.size) }} · {{ doc.extension.toUpperCase() }}</dd></div>
-      <div><dt>Tentativas</dt><dd class="mono">{{ tries }} de 2</dd></div>
+      <div><dt>Formato</dt><dd class="mono">{{ doc.extension.toUpperCase() }}</dd></div>
     </dl>
   </BaseSheet>
 </template>

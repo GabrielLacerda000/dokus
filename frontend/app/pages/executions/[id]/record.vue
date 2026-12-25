@@ -1,10 +1,11 @@
 <script setup lang="ts">
-const doc = useExecution()
+const { doc, error, reload } = useExecution()
 useHead({ title: () => `Registro final · ${doc.value?.filename ?? ''} — Dokus` })
 </script>
 
 <template>
-  <ExecutionNotFound v-if="!doc || (!doc.rejection && !doc.failure)" />
+  <ExecutionFallback v-if="!doc" :error="error" @retry="reload" />
+  <ScreenPending v-else-if="!doc.rejection && !doc.failure" :doc="doc" />
   <section v-else class="page" aria-labelledby="h-fin">
     <BackCrumb />
     <BaseSheet as="article" ruler="top">
