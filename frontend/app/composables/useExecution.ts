@@ -12,8 +12,15 @@ export function useExecution() {
   const lastPolledAt = ref<Date>()
   let timer: ReturnType<typeof setTimeout> | undefined
   let gone = false
+  let inFlight: Promise<void> | null = null
 
-  async function load() {
+  /** One read at a time, so a manual retry never starts a second polling loop. */
+  function load(): Promise<void> {
+    inFlight ??= read().finally(() => { inFlight = null })
+    return inFlight
+  }
+
+  async function read() {
     clearTimeout(timer)
     try {
       const next = await api.getExecution(id)
@@ -39,5 +46,8 @@ export function useExecution() {
     clearTimeout(timer)
   })
 
-  return { doc, error, lastPolledAt, reload: load }
+  /** Unset until this screen has read the execution; the cached one may be out of date. */
+  const freshStatus = computed(() => lastPolledAt.value && doc.value?.status)
+
+  return { doc, error, lastPolledAt, freshStatus, reload: load }
 }

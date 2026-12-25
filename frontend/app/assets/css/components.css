@@ -129,7 +129,7 @@ a:hover { color: var(--c-action-hover); }
 .badge-status[data-tone="progress"] { color: var(--c-progress); background: var(--c-progress-bg); border-color: var(--c-progress-line); }
 .badge-status[data-tone="neutral"]  { color: var(--c-neutral);  background: var(--c-neutral-bg);  border-color: var(--c-neutral-line); }
 .badge-status[data-tone="annot"]    { color: var(--c-annot);    background: var(--c-annot-bg);    border-color: var(--c-annot-line); border-style: dashed; }
-.badge-status[data-tone="progress"] .od-icon.spin { animation: spin 1.2s linear infinite; }
+.od-icon.spin { animation: spin 1.2s linear infinite; }
 
 /* =========================================================
    Folha (papel) com régua
@@ -245,14 +245,6 @@ a:hover { color: var(--c-action-hover); }
 }
 .dz-file .od-icon { --od-icon-size: 24px; color: var(--c-ink-2); }
 .dz-file-meta { display: grid; gap: 2px; min-width: 0; }
-.progress {
-  height: 6px; border-radius: var(--r-pill); background: var(--c-rule); overflow: hidden;
-}
-.progress > span {
-  display: block; height: 100%; width: 100%; background: var(--c-progress);
-  transform-origin: left center; transform: scaleX(var(--p, 0));
-  transition: transform var(--m-base) linear;
-}
 
 /* =========================================================
    Filtros (chips)
@@ -456,7 +448,7 @@ dialog.dlg[open] { animation: dlg-in var(--m-base) var(--ease-out); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
-  .step[data-state="active"] .step-node .od-icon, .btn-spin, .badge-status .od-icon.spin { animation: none !important; }
+  .step[data-state="active"] .step-node .od-icon, .btn-spin, .od-icon.spin { animation: none !important; }
 }
 
 @media (pointer: coarse) {

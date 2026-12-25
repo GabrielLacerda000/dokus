@@ -126,3 +126,15 @@ describe('getExecution', () => {
     expect(record.steps.map(s => `${s.key}:${s.state}`).join(' ')).toBe(expected)
   })
 })
+
+describe('a request the API never answers', () => {
+  const hang = (_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+  })
+
+  it('gives up and reports the API as unavailable', async () => {
+    const api = createDokusApi(hang, { timeoutMs: 10 })
+
+    await expect(api.listDocuments()).rejects.toMatchObject({ kind: 'unavailable' })
+  }, 1000)
+})

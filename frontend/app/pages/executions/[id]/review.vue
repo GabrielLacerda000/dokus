@@ -1,8 +1,8 @@
 <script setup lang="ts">
-const { doc, error: loadError, reload } = useExecution()
-watch(() => doc.value?.status, (status) => {
+const { doc, error: loadError, freshStatus, reload } = useExecution()
+watch(freshStatus, (status) => {
   if (status && status !== 'awaiting_review') navigateTo(executionPath(doc.value!), { replace: true })
-}, { immediate: true })
+})
 useHead({ title: () => `Revisão humana · ${doc.value?.filename ?? ''} — Dokus` })
 
 const { fields, editable, draft, errors, refused, sending, commit, submit, discard } = useReview(doc)

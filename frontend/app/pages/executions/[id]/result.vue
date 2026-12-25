@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { validate } from '~/mocks/validate'
 
-const { doc, error: loadError, reload } = useExecution()
-watch(() => doc.value?.status, (status) => {
+const { doc, error: loadError, freshStatus, reload } = useExecution()
+watch(freshStatus, (status) => {
   if (status && status !== 'completed') navigateTo(executionPath(doc.value!), { replace: true })
-}, { immediate: true })
+})
 useHead({ title: () => `Resultado · ${doc.value?.filename ?? ''} — Dokus` })
 
 const fields = computed(() => doc.value ? SCHEMAS[doc.value.documentType] : [])

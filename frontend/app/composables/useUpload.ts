@@ -1,3 +1,4 @@
+import { ApiError } from '~/api/errors'
 import contractUrl from '../../../samples/contrato_trap_datas_invertidas.txt?url'
 import invoiceUrl from '../../../samples/fatura_servicos_ti.pdf?url'
 
@@ -67,7 +68,7 @@ export function useUpload() {
     const { url, name, type } = SAMPLES[sample]
     start(name, async () => {
       const response = await fetch(url)
-      if (!response.ok) throw new Error(`sample not available: ${name}`)
+      if (!response.ok) throw new ApiError('unavailable', 'Exemplo indisponível', 'Não foi possível carregar o arquivo de exemplo. Recarregue a página e tente de novo.')
       return new File([await response.blob()], name, { type })
     })
   }

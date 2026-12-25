@@ -27,12 +27,17 @@ interface ExecutionRead {
 
 const PAGE_SIZE = 200
 
-export function createDokusApi(fetch: Fetch) {
+// A request with no answer must end, or the screens would wait for it forever.
+const TIMEOUT_MS = 15_000
+// Sending 10 MB and reading its text takes longer.
+const UPLOAD_TIMEOUT_MS = 90_000
+
+export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let response: Response
     let body: unknown
     try {
-      response = await fetch(`/api${path}`, init)
+      response = await fetch(`/api${path}`, { signal: AbortSignal.timeout(timeoutMs), ...init })
       // An error page from a proxy is not JSON; the status is what matters then.
       body = await response.json().catch(() => null)
     }
@@ -48,7 +53,7 @@ export function createDokusApi(fetch: Fetch) {
     async uploadDocument(file: File): Promise<DocumentRecord> {
       const form = new FormData()
       form.append('file', file, file.name)
-      return toRecord(await request<DocumentRead>('/documents', { method: 'POST', body: form }))
+      return toRecord(await request<DocumentRead>('/documents', { method: 'POST', body: form, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) }))
     },
 
     async listDocuments(): Promise<DocumentRecord[]> {
