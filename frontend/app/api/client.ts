@@ -70,6 +70,11 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
     return identity
   }
 
+  const readPage = (cursor: string | null) => {
+    const after = cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
+    return request<{ items: DocumentRead[], next_cursor: string | null }>(`/documents?limit=${PAGE_SIZE}${after}`, unavailable)
+  }
+
   const uploadKeys = createUploadKeys()
 
   return {
@@ -99,12 +104,20 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
       const documents: DocumentRecord[] = []
       let cursor: string | null = null
       do {
-        const after: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
-        const page: { items: DocumentRead[], next_cursor: string | null } = await request(`/documents?limit=${PAGE_SIZE}${after}`, unavailable)
+        const page: Awaited<ReturnType<typeof readPage>> = await readPage(cursor)
         documents.push(...page.items.map(toRecord))
         cursor = page.next_cursor
       } while (cursor)
       return documents
+    },
+
+    /** The newest Documents only: one request, however large the archive. */
+    async listRecentDocuments(): Promise<DocumentRecord[]> {
+      return (await readPage(null)).items.map(toRecord)
+    },
+
+    async getDocument(id: string): Promise<DocumentRecord> {
+      return toRecord(await request<DocumentRead>(`/documents/${encodeURIComponent(id)}`, readError([404])))
     },
 
     /** One Execution with its Document; it need not be the Document's latest one. */

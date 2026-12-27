@@ -3,6 +3,7 @@ import type { DocumentRecord, ExtractedData } from '~~/shared/types/documents'
 import { createDokusApi } from '~/api/client'
 import type { ApiError } from '~/api/errors'
 import { systemClock } from '~/logic/clock'
+import { systemVisibility } from '~/logic/visibility'
 import { createDocumentList } from '~/logic/documentList'
 
 export const api = createDokusApi((url, init) => fetch(url, init))
@@ -24,10 +25,13 @@ export function useDocuments() {
 
   list ??= createDocumentList({
     listDocuments: api.listDocuments,
+    listRecentDocuments: api.listRecentDocuments,
+    getDocument: api.getDocument,
     state: { documents, loaded, listError },
     notify: toast,
     open: (doc) => { router.push(executionPath(doc)) },
     clock: systemClock,
+    visibility: systemVisibility,
   })
   const { refresh, poll } = list
 

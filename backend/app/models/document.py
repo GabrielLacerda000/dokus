@@ -21,7 +21,11 @@ class Document(Base):
     """A submitted file. It has no status column: status derives from its latest Execution."""
 
     __tablename__ = "documents"
-    __table_args__ = (Index(IDEMPOTENCY_KEY_INDEX, "idempotency_key", unique=True),)
+    __table_args__ = (
+        Index(IDEMPOTENCY_KEY_INDEX, "idempotency_key", unique=True),
+        # The order of the Document list.
+        Index("ix_documents_newest_first", text("created_at DESC"), "id"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     filename: Mapped[str] = mapped_column(String(255))
@@ -43,6 +47,13 @@ class Execution(Base):
             "document_id",
             unique=True,
             postgresql_where=text(ACTIVE_STATUSES_SQL),
+        ),
+        # Serves the lookup of a Document's latest Execution.
+        Index(
+            "ix_executions_document_latest",
+            "document_id",
+            text("created_at DESC"),
+            text("id DESC"),
         ),
     )
 

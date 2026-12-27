@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { createDocumentList, type Notice } from '../app/logic/documentList'
 import type { ApiError } from '../app/api/errors'
 import type { DocumentRecord } from '../shared/types/documents'
-import { documentRead, fakeApi, fakeClock, settle } from './fakes'
+import { documentRead, fakeApi, fakeClock, fakeVisibility, settle } from './fakes'
 
 const page = (...items: Record<string, unknown>[]) => ({ body: { items: items.map(documentRead), next_cursor: null } })
 
 function setup() {
   const network = fakeApi()
   const clock = fakeClock()
+  const visibility = fakeVisibility()
   const state = {
     documents: { value: [] as DocumentRecord[] },
     loaded: { value: false },
@@ -18,12 +19,15 @@ function setup() {
   const opened: string[] = []
   const list = createDocumentList({
     listDocuments: network.api.listDocuments,
+    listRecentDocuments: network.api.listRecentDocuments,
+    getDocument: network.api.getDocument,
     state,
     notify: notice => notices.push(notice),
     open: doc => opened.push(`${doc.executionId}:${doc.status}`),
     clock,
+    visibility,
   })
-  return { network, clock, state, notices, opened, list }
+  return { network, clock, visibility, state, notices, opened, list }
 }
 
 describe('refreshing the list', () => {
@@ -171,5 +175,104 @@ describe('keeping the list current', () => {
     network.reply(page({ status: 'completed' }))
     await clock.advance(1500)
     expect(network.urls()).toHaveLength(5)
+  })
+})
+
+describe('the cost of a poll', () => {
+  const part = (cursor: string | null, ...items: Record<string, unknown>[]) =>
+    ({ body: { items: items.map(documentRead), next_cursor: cursor } })
+  const one = (over: Record<string, unknown>) => ({ body: documentRead(over) })
+  const doc = (n: number, status = 'completed') => ({ id: `d${n}`, execution_id: `e${n}`, status })
+
+  /** Three pages; d2 and d3, in progress, are older than the first one. */
+  async function threePages() {
+    const context = setup()
+    context.network.reply(part('a', doc(1)), part('b', doc(2, 'running')), part(null, doc(3, 'running')))
+    context.list.poll()
+    await settle()
+    return context
+  }
+
+  it('is one request, however many pages and Executions in progress there are', async () => {
+    const { network, clock } = await threePages()
+
+    for (const reply of [part('a', doc(1)), one(doc(2, 'running')), part('a', doc(1)), one(doc(3, 'running'))]) {
+      const before = network.urls().length
+      network.reply(reply)
+      await clock.advance(1500)
+      expect(network.urls()).toHaveLength(before + 1)
+    }
+
+    expect(network.urls().slice(3)).toEqual([
+      '/api/documents?limit=200', '/api/documents/d2', '/api/documents?limit=200', '/api/documents/d3',
+    ])
+  })
+
+  it('still brings a Document outside the first page to its final status, with its notice', async () => {
+    const { network, clock, state, notices } = await threePages()
+    network.reply(part('a', doc(1)), one(doc(2)))
+
+    await clock.advance(3000)
+
+    expect(state.documents.value.map(d => [d.id, d.status])).toEqual([['d1', 'completed'], ['d2', 'completed'], ['d3', 'running']])
+    expect(notices).toMatchObject([{ title: 'Documento concluído' }])
+  })
+
+  it('merges the first page into the Documents already loaded, new ones first', async () => {
+    const { network, clock, state, notices, list } = setup()
+    network.reply(part('a', doc(2, 'running')), part(null, doc(1, 'awaiting_review')), part('a', doc(3, 'pending'), doc(2)))
+    list.poll()
+    await settle()
+
+    await clock.advance(1500)
+
+    expect(state.documents.value.map(d => [d.id, d.status])).toEqual([['d3', 'pending'], ['d2', 'completed'], ['d1', 'awaiting_review']])
+    expect(notices).toHaveLength(1)
+  })
+})
+
+describe('a hidden tab', () => {
+  it('makes no requests, and reads at once when it becomes visible', async () => {
+    const { network, clock, visibility, list } = setup()
+    network.reply(page({ status: 'running' }))
+    list.poll()
+    await settle()
+
+    visibility.set(true)
+    await clock.advance(60_000)
+    expect(network.urls()).toHaveLength(1)
+
+    network.reply(page({ status: 'running' }), page({ status: 'completed' }))
+    visibility.set(false)
+    await settle()
+    expect(network.urls()).toHaveLength(2)
+    await clock.advance(1500)
+    expect(network.urls()).toHaveLength(3)
+  })
+
+  it('schedules nothing after a read that ends while it is hidden', async () => {
+    const { network, clock, visibility, list } = setup()
+    const answer = network.hold()
+    list.poll()
+    await settle()
+
+    visibility.set(true)
+    answer(page({ status: 'running' }))
+    await settle()
+
+    expect(clock.pending()).toBe(0)
+  })
+
+  it('still reads the whole list when the app opens in it, but does not poll', async () => {
+    const { network, clock, visibility, state, list } = setup()
+    visibility.set(true)
+    network.reply(page({ status: 'running' }))
+
+    list.poll()
+    await settle()
+    await clock.advance(60_000)
+
+    expect(state.loaded.value).toBe(true)
+    expect(network.urls()).toHaveLength(1)
   })
 })

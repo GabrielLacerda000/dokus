@@ -1,6 +1,7 @@
 import type { DocumentRecord } from '~~/shared/types/documents'
 import type { ApiError } from '~/api/errors'
 import { systemClock } from '~/logic/clock'
+import { systemVisibility } from '~/logic/visibility'
 import { createExecutionPolling } from '~/logic/executionPolling'
 
 /** The execution named by the `[id]` route param, polled while it is pending or running. */
@@ -22,6 +23,7 @@ export function useExecution() {
     state: { doc, error, lastPolledAt },
     announce,
     clock: systemClock,
+    visibility: systemVisibility,
   })
 
   onMounted(load)
