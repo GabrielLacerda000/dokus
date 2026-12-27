@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest'
+import { createExecutionPolling } from '../app/logic/executionPolling'
+import type { ApiError } from '../app/api/errors'
+import type { DocumentRecord, ExecutionStatus } from '../shared/types/documents'
+import { documentRead, fakeApi, fakeClock, settle } from './fakes'
+
+/** The two replies one read of an Execution consumes. */
+const read = (status: ExecutionStatus) => [
+  { body: { document_id: 'd1', status, document_type: 'invoice', issues: [], completed_at: null } },
+  { body: documentRead() },
+]
+
+function setup() {
+  const network = fakeApi()
+  const clock = fakeClock()
+  const state = {
+    doc: { value: undefined as DocumentRecord | undefined },
+    error: { value: null as ApiError | null },
+    lastPolledAt: { value: undefined as Date | undefined },
+  }
+  const announced: string[] = []
+  const polling = createExecutionPolling({
+    id: 'e1',
+    getExecution: network.api.getExecution,
+    state,
+    announce: text => announced.push(text),
+    clock,
+  })
+  return { network, clock, state, announced, polling }
+}
+
+describe('following an Execution', () => {
+  it('reads again every 1.5 s and stops once it is no longer in progress', async () => {
+    const { network, clock, state, announced, polling } = setup()
+    network.reply(...read('pending'), ...read('running'), ...read('completed'))
+    await polling.load()
+    expect(state.doc.value?.status).toBe('pending')
+    expect(state.lastPolledAt.value).toEqual(clock.now())
+
+    await clock.advance(1500)
+    await clock.advance(1500)
+
+    expect(state.doc.value?.status).toBe('completed')
+    expect(announced).toEqual(['Execução: em andamento', 'Execução: concluído'])
+    expect(clock.pending()).toBe(0)
+  })
+
+  it('retries after an error and recovers', async () => {
+    const { network, clock, state, polling } = setup()
+    network.reply({ status: 500 }, ...read('completed'))
+    await polling.load()
+    expect(state.error.value).toMatchObject({ kind: 'unavailable' })
+
+    await clock.advance(1500)
+
+    expect(state.error.value).toBeNull()
+    expect(state.doc.value?.status).toBe('completed')
+  })
+
+  it('stops on "not found"', async () => {
+    const { network, clock, state, polling } = setup()
+    network.reply({ status: 404 })
+
+    await polling.load()
+
+    expect(state.error.value).toMatchObject({ kind: 'not_found' })
+    expect(clock.pending()).toBe(0)
+  })
+
+  it('runs one loop even when a retry is asked for during a read', async () => {
+    const { network, clock, polling } = setup()
+    const answer = network.hold()
+    const first = polling.load()
+    const second = polling.load()
+    const [execution, document] = read('running')
+    network.reply(document!)
+    answer(execution!)
+    await Promise.all([first, second])
+
+    expect(network.urls()).toHaveLength(2)
+    expect(clock.pending()).toBe(1)
+  })
+
+  it('ignores the answer and stops once the screen is left', async () => {
+    const { network, clock, state, polling } = setup()
+    const answer = network.hold()
+    const reading = polling.load()
+    const [execution, document] = read('running')
+    network.reply(document!)
+
+    polling.stop()
+    answer(execution!)
+    await reading
+    await settle()
+
+    expect(state.doc.value).toBeUndefined()
+    expect(clock.pending()).toBe(0)
+  })
+})
