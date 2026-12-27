@@ -138,3 +138,25 @@ describe('a request the API never answers', () => {
     await expect(api.listDocuments()).rejects.toMatchObject({ kind: 'unavailable' })
   }, 1000)
 })
+
+describe('a refused read', () => {
+  it('reports a 429 on an Execution read as unavailable, and reads it once it passes', async () => {
+    const { fetch } = fakeFetch({ status: 429 }, { body: executionRead() }, { body: documentRead() })
+    const api = createDokusApi(fetch)
+
+    await expect(api.getExecution('e1')).rejects.toMatchObject({ kind: 'unavailable' })
+    await expect(api.getExecution('e1')).resolves.toMatchObject({ executionId: 'e1', status: 'completed' })
+  })
+
+  it.each([401, 403, 408, 409, 429])('does not report an Execution as missing on a %i', async (status) => {
+    const { fetch } = fakeFetch({ status })
+
+    await expect(createDokusApi(fetch).getExecution('e1')).rejects.toMatchObject({ kind: 'unavailable' })
+  })
+
+  it.each([404, 422, 429])('says the API is unavailable, not that a file was refused, on a %i from the list', async (status) => {
+    const { fetch } = fakeFetch({ status, body: { detail: 'x' } })
+
+    await expect(createDokusApi(fetch).listDocuments()).rejects.toMatchObject({ kind: 'unavailable', title: 'Sem conexão com a API' })
+  })
+})

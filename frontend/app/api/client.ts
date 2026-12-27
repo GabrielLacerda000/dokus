@@ -1,5 +1,6 @@
 // The REST API, as the front end sees it. Plain TypeScript (no Nuxt imports), so it is testable.
-import { ApiError, errorFor, unavailable } from './errors'
+import type { ApiError } from './errors'
+import { readError, unavailable, uploadError } from './errors'
 import { stepsFor } from './pipeline'
 import type { DocumentRecord, DocumentType, ExecutionStatus } from '../../shared/types/documents'
 
@@ -33,7 +34,8 @@ const TIMEOUT_MS = 15_000
 const UPLOAD_TIMEOUT_MS = 90_000
 
 export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
-  async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  /** `failure` says what a refusal means: it differs between uploads and reads. */
+  async function request<T>(path: string, failure: (status: number, detail: unknown) => ApiError, init?: RequestInit): Promise<T> {
     let response: Response
     let body: unknown
     try {
@@ -44,7 +46,7 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
     catch {
       throw unavailable()
     }
-    if (!response.ok) throw errorFor(response.status, (body as { detail?: unknown } | null)?.detail)
+    if (!response.ok) throw failure(response.status, (body as { detail?: unknown } | null)?.detail)
     if (body === null) throw unavailable()
     return body as T
   }
@@ -53,7 +55,7 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
     async uploadDocument(file: File): Promise<DocumentRecord> {
       const form = new FormData()
       form.append('file', file, file.name)
-      return toRecord(await request<DocumentRead>('/documents', { method: 'POST', body: form, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) }))
+      return toRecord(await request<DocumentRead>('/documents', uploadError, { method: 'POST', body: form, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) }))
     },
 
     async listDocuments(): Promise<DocumentRecord[]> {
@@ -61,7 +63,7 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
       let cursor: string | null = null
       do {
         const after: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
-        const page: { items: DocumentRead[], next_cursor: string | null } = await request(`/documents?limit=${PAGE_SIZE}${after}`)
+        const page: { items: DocumentRead[], next_cursor: string | null } = await request(`/documents?limit=${PAGE_SIZE}${after}`, unavailable)
         documents.push(...page.items.map(toRecord))
         cursor = page.next_cursor
       } while (cursor)
@@ -70,16 +72,9 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
 
     /** One Execution with its Document; it need not be the Document's latest one. */
     async getExecution(id: string): Promise<DocumentRecord> {
-      let execution: ExecutionRead
-      try {
-        execution = await request(`/executions/${encodeURIComponent(id)}`)
-      }
-      catch (error) {
-        // 422 here means the id in the URL is not even a UUID.
-        if (error instanceof ApiError && error.kind === 'rejected') throw errorFor(404, null)
-        throw error
-      }
-      const document = await request<DocumentRead>(`/documents/${execution.document_id}`)
+      // 422 here means the id in the URL is not even a UUID.
+      const execution = await request<ExecutionRead>(`/executions/${encodeURIComponent(id)}`, readError([404, 422]))
+      const document = await request<DocumentRead>(`/documents/${execution.document_id}`, readError([404]))
       return {
         ...toRecord({ ...document, execution_id: id, status: execution.status, document_type: execution.document_type }),
         errors: Object.fromEntries(execution.issues.map(i => [i.field, i.reason])),
