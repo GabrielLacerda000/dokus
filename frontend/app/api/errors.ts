@@ -21,12 +21,21 @@ const REJECTIONS: [RegExp, string, string][] = [
   [/no text content/i, 'Arquivo sem texto', 'O arquivo não tem nenhum texto. Confira se foi salvo corretamente.'],
 ]
 
+const notFound = () => new ApiError('not_found', 'Não encontrado', 'Este registro não existe.')
+
 export const unavailable = () =>
   new ApiError('unavailable', 'Sem conexão com a API', 'Não foi possível falar com o servidor do Dokus. Confira se ele está no ar e tente de novo.')
 
-export function errorFor(status: number, detail: unknown): ApiError {
+/**
+ * A refused read says nothing about a file. Only the statuses in `missing` mean there is no such
+ * resource; anything else (a 429, say) may pass, so it is reported as unavailable and retried.
+ */
+export const readError = (missing: number[]) => (status: number) =>
+  missing.includes(status) ? notFound() : unavailable()
+
+export function uploadError(status: number, detail: unknown): ApiError {
   if (status >= 500) return unavailable()
-  if (status === 404) return new ApiError('not_found', 'Não encontrado', 'Este registro não existe.')
+  if (status === 404) return notFound()
   const known = REJECTIONS.find(([pattern]) => pattern.test(String(detail)))
   return known
     ? new ApiError('rejected', known[1], known[2])
