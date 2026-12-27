@@ -138,8 +138,9 @@ Build screens from these. Do not copy their markup into a page.
 | `EmptyState` | Nothing to show: icon, title, explanation, `actions` slot |
 | `AppBanner`, `AppIcon`, `TypeBadge`, `StatusBadge` | Messages, icons and badges |
 
-Pages fetch data and assemble components. Logic with state goes in a composable (`useUpload`,
-`useReview`); a block with its own markup goes in `components/<subject>/`.
+Pages fetch data and assemble components. Logic with state goes in plain TypeScript in
+`app/logic/` (no Nuxt imports, tested with Vitest), with a composable as its thin adapter
+(`useUpload`, `useExecution`); a block with its own markup goes in `components/<subject>/`.
 
 ## 7. How to write styles here
 

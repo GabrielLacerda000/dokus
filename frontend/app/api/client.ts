@@ -1,19 +1,25 @@
 // The REST API, as the front end sees it. Plain TypeScript (no Nuxt imports), so it is testable.
-import { ApiError, errorFor, unavailable } from './errors'
+import type { ApiError } from './errors'
+import { readError, unavailable, unconfirmedUpload, uploadError } from './errors'
 import { stepsFor } from './pipeline'
+import { createUploadKeys } from './uploadKeys'
 import type { DocumentRecord, DocumentType, ExecutionStatus } from '../../shared/types/documents'
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
-/** `GET /api/documents` item; also the answer to an upload. */
-interface DocumentRead {
+/** What never changes about a Document. */
+interface DocumentIdentity {
   id: string
   filename: string
   mime_type: string
+  created_at: string
+}
+
+/** `GET /api/documents` item; also the answer to an upload. */
+interface DocumentRead extends DocumentIdentity {
   document_type: DocumentType | null
   status: ExecutionStatus
   execution_id: string
-  created_at: string
 }
 
 /** `GET /api/executions/{id}` */
@@ -33,7 +39,8 @@ const TIMEOUT_MS = 15_000
 const UPLOAD_TIMEOUT_MS = 90_000
 
 export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
-  async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  /** `failure` says what a refusal means: it differs between uploads and reads. */
+  async function request<T>(path: string, failure: (status: number, detail: unknown) => ApiError, init?: RequestInit): Promise<T> {
     let response: Response
     let body: unknown
     try {
@@ -44,42 +51,85 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
     catch {
       throw unavailable()
     }
-    if (!response.ok) throw errorFor(response.status, (body as { detail?: unknown } | null)?.detail)
+    if (!response.ok) throw failure(response.status, (body as { detail?: unknown } | null)?.detail)
     if (body === null) throw unavailable()
     return body as T
   }
 
+  // Following an Execution reads it again and again; its Document is read only once.
+  const identities = new Map<string, DocumentIdentity>()
+
+  const readDocument = (id: string) =>
+    request<DocumentRead>(`/documents/${encodeURIComponent(id)}`, readError([404]))
+
+  /** A failed read throws before anything is kept, so the next call tries again. */
+  async function readIdentity(documentId: string): Promise<DocumentIdentity> {
+    let identity = identities.get(documentId)
+    if (!identity) {
+      const { id, filename, mime_type, created_at } = await readDocument(documentId)
+      identity = { id, filename, mime_type, created_at }
+      identities.set(documentId, identity)
+    }
+    return identity
+  }
+
+  const readPage = (cursor: string | null) => {
+    const after = cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
+    return request<{ items: DocumentRead[], next_cursor: string | null }>(`/documents?limit=${PAGE_SIZE}${after}`, unavailable)
+  }
+
+  const uploadKeys = createUploadKeys()
+
   return {
     async uploadDocument(file: File): Promise<DocumentRecord> {
+      const key = await uploadKeys.keyFor(file)
       const form = new FormData()
       form.append('file', file, file.name)
-      return toRecord(await request<DocumentRead>('/documents', { method: 'POST', body: form, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) }))
+      try {
+        const read = await request<DocumentRead>('/documents', uploadError, {
+          method: 'POST',
+          headers: { 'Idempotency-Key': key },
+          body: form,
+          signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+        })
+        uploadKeys.answered(key)
+        return toRecord(read)
+      }
+      catch (error) {
+        // `request` throws only ApiError. With no answer the file may have arrived: keep its key.
+        const { kind } = error as ApiError
+        if (kind === 'unavailable') throw unconfirmedUpload()
+        // A passing refusal is no verdict on the file either.
+        if (kind !== 'busy') uploadKeys.answered(key)
+        throw error
+      }
     },
 
     async listDocuments(): Promise<DocumentRecord[]> {
       const documents: DocumentRecord[] = []
       let cursor: string | null = null
       do {
-        const after: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
-        const page: { items: DocumentRead[], next_cursor: string | null } = await request(`/documents?limit=${PAGE_SIZE}${after}`)
+        const page: Awaited<ReturnType<typeof readPage>> = await readPage(cursor)
         documents.push(...page.items.map(toRecord))
         cursor = page.next_cursor
       } while (cursor)
       return documents
     },
 
+    /** The newest Documents only: one request, however large the archive. */
+    async listRecentDocuments(): Promise<DocumentRecord[]> {
+      return (await readPage(null)).items.map(toRecord)
+    },
+
+    async getDocument(id: string): Promise<DocumentRecord> {
+      return toRecord(await readDocument(id))
+    },
+
     /** One Execution with its Document; it need not be the Document's latest one. */
     async getExecution(id: string): Promise<DocumentRecord> {
-      let execution: ExecutionRead
-      try {
-        execution = await request(`/executions/${encodeURIComponent(id)}`)
-      }
-      catch (error) {
-        // 422 here means the id in the URL is not even a UUID.
-        if (error instanceof ApiError && error.kind === 'rejected') throw errorFor(404, null)
-        throw error
-      }
-      const document = await request<DocumentRead>(`/documents/${execution.document_id}`)
+      // 422 here means the id in the URL is not even a UUID.
+      const execution = await request<ExecutionRead>(`/executions/${encodeURIComponent(id)}`, readError([404, 422]))
+      const document = await readIdentity(execution.document_id)
       return {
         ...toRecord({ ...document, execution_id: id, status: execution.status, document_type: execution.document_type }),
         errors: Object.fromEntries(execution.issues.map(i => [i.field, i.reason])),

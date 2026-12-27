@@ -3,11 +3,12 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, UploadFile
 
 from app.api.deps import get_document_service, get_scheduler
 from app.api.scheduling import WorkflowScheduler
 from app.api.schemas import DocumentPage, DocumentRead, ExecutionRead
+from app.domain.documents.limits import IDEMPOTENCY_KEY_MAX_LENGTH
 from app.repositories.documents import ActiveExecutionError
 from app.services.document_parsing import InvalidDocumentError, file_too_large
 from app.services.documents import DocumentService
@@ -36,13 +37,24 @@ Scheduler = Annotated[WorkflowScheduler, Depends(get_scheduler)]
 
 
 @router.post("", status_code=202)
-async def upload_document(file: UploadFile, service: Service, scheduler: Scheduler) -> DocumentRead:
+async def upload_document(
+    file: UploadFile,
+    service: Service,
+    scheduler: Scheduler,
+    idempotency_key: Annotated[
+        str | None, Header(min_length=1, max_length=IDEMPOTENCY_KEY_MAX_LENGTH)
+    ] = None,
+) -> DocumentRead:
+    """Sending the same ``Idempotency-Key`` again returns the Document it already created."""
     data = await read_limited(file, service.max_upload_bytes)
     try:
-        row = await service.upload(file.filename or "document", data)
+        row, created = await service.upload(
+            file.filename or "document", data, idempotency_key=idempotency_key
+        )
     except InvalidDocumentError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    scheduler.run(row.latest_execution_id)
+    if created:
+        scheduler.run(row.latest_execution_id)
     return DocumentRead.from_row(row)
 
 

@@ -5,7 +5,11 @@ from datetime import datetime
 from app.core.config import Settings
 from app.domain.executions.schemas import ExecutionStatus
 from app.models import Document, Execution
-from app.repositories.documents import DocumentRepository, DocumentWithStatus
+from app.repositories.documents import (
+    DocumentRepository,
+    DocumentWithStatus,
+    DuplicateIdempotencyKeyError,
+)
 from app.services.document_parsing import parse_document
 from app.services.storage import FileStorage
 
@@ -33,7 +37,17 @@ class DocumentService:
     def max_upload_bytes(self) -> int:
         return self._max_bytes
 
-    async def upload(self, filename: str, data: bytes) -> DocumentWithStatus:
+    async def upload(
+        self, filename: str, data: bytes, *, idempotency_key: str | None = None
+    ) -> tuple[DocumentWithStatus, bool]:
+        """The Document for this submission, and whether this call created it.
+
+        A key already used gives back its Document and writes nothing.
+        """
+        if idempotency_key is not None:
+            existing = await self._repository.get_by_idempotency_key(idempotency_key)
+            if existing is not None:
+                return existing, False
         # pypdf and disk IO are synchronous: keep them off the event loop.
         parsed = await asyncio.to_thread(
             parse_document, data, max_bytes=self._max_bytes, max_chars=self._max_chars
@@ -45,14 +59,19 @@ class DocumentService:
             filename=filename,
             file_path=name,
             mime_type=parsed.mime_type,
+            idempotency_key=idempotency_key,
         )
         execution = _new_execution(document_id)
         try:
             await self._repository.add(document, execution)
+        except DuplicateIdempotencyKeyError:
+            # A concurrent request with the same key committed first.
+            await asyncio.to_thread(self._storage.delete, name)
+            return await self._repository.get_by_idempotency_key(idempotency_key), False
         except Exception:
             await asyncio.to_thread(self._storage.delete, name)
             raise
-        return DocumentWithStatus(document, execution.id, execution.status)
+        return DocumentWithStatus(document, execution.id, execution.status), True
 
     async def reprocess(self, document_id: uuid.UUID) -> Execution | None:
         """Start a new pending Execution of an existing Document (None if it does not exist).
