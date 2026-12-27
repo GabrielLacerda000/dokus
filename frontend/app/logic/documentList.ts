@@ -1,9 +1,8 @@
 // The Document list: how it is read, kept current and what it announces. No Nuxt imports.
 import type { ApiError } from '../api/errors'
 import type { DocumentRecord } from '../../shared/types/documents'
-import { POLL_MS } from '../utils/documents'
 import type { Clock } from './clock'
-import { asApiError, isInProgress, type Cell } from './common'
+import { asApiError, isInProgress, pollDelay, type Cell } from './common'
 
 /** A toast about an Execution that stopped running. */
 export interface Notice {
@@ -37,6 +36,9 @@ const NOTICES: Partial<Record<DocumentRecord['status'], Pick<Notice, 'tone' | 'i
 export function createDocumentList({ listDocuments, state, notify, open, clock }: DocumentListDeps) {
   let inFlight: Promise<void> | null = null
   let stale = false
+  let failures = 0
+  let polling = false
+  let timer: unknown
 
   function announce(next: DocumentRecord[]) {
     const running = new Set(state.documents.value.filter(isInProgress).map(d => d.executionId))
@@ -54,6 +56,8 @@ export function createDocumentList({ listDocuments, state, notify, open, clock }
       stale = true
       return inFlight
     }
+    // The next poll is counted from the end of this read, whoever asked for it.
+    clock.clearTimeout(timer)
     inFlight = (async () => {
       do {
         stale = false
@@ -63,23 +67,36 @@ export function createDocumentList({ listDocuments, state, notify, open, clock }
           state.documents.value = next
           state.loaded.value = true
           state.listError.value = null
+          failures = 0
         }
         catch (error) {
           state.listError.value = asApiError(error)
+          failures++
         }
       } while (stale)
-    })().finally(() => { inFlight = null })
+    })().finally(() => {
+      inFlight = null
+      schedule()
+    })
     return inFlight
+  }
+
+  /** A single timer, so a manual retry never starts a second polling loop. */
+  function schedule() {
+    if (!polling) return
+    clock.clearTimeout(timer)
+    timer = clock.setTimeout(tick, pollDelay(failures))
+  }
+
+  function tick() {
+    if (state.listError.value || state.documents.value.some(isInProgress)) refresh()
+    else schedule()
   }
 
   /** Reads now, then again while something can still change. */
   function poll() {
-    async function tick() {
-      if (state.listError.value || state.documents.value.some(isInProgress)) await refresh()
-      clock.setTimeout(tick, POLL_MS)
-    }
+    polling = true
     refresh()
-    clock.setTimeout(tick, POLL_MS)
   }
 
   return { refresh, poll }
