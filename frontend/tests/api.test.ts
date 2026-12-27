@@ -160,3 +160,35 @@ describe('a refused read', () => {
     await expect(createDokusApi(fetch).listDocuments()).rejects.toMatchObject({ kind: 'unavailable', title: 'Sem conexão com a API' })
   })
 })
+
+describe('following an Execution', () => {
+  it('reads its Document only once, and everything else on each read', async () => {
+    const { fetch, requests } = fakeFetch(
+      { body: executionRead({ status: 'running', document_type: null }) },
+      { body: documentRead({ status: 'running', document_type: null }) },
+      { body: executionRead({ status: 'awaiting_review', issues: [{ field: 'total', reason: 'totals differ' }] }) },
+    )
+    const api = createDokusApi(fetch)
+
+    await api.getExecution('e1')
+    const second = await api.getExecution('e1')
+
+    expect(requests.map(r => r.url)).toEqual(['/api/executions/e1', '/api/documents/d1', '/api/executions/e1'])
+    expect(second).toMatchObject({
+      id: 'd1', filename: 'fatura.pdf', extension: 'pdf', createdAt: new Date('2026-12-20T10:00:00Z'),
+      status: 'awaiting_review', documentType: 'invoice', classified: true, errors: { total: 'totals differ' },
+    })
+  })
+
+  it('reads the Document again after a failed read', async () => {
+    const { fetch, requests } = fakeFetch(
+      { body: executionRead() }, { status: 500 },
+      { body: executionRead() }, { body: documentRead() },
+    )
+    const api = createDokusApi(fetch)
+
+    await expect(api.getExecution('e1')).rejects.toMatchObject({ kind: 'unavailable' })
+    await expect(api.getExecution('e1')).resolves.toMatchObject({ filename: 'fatura.pdf' })
+    expect(requests.map(r => r.url)).toEqual(['/api/executions/e1', '/api/documents/d1', '/api/executions/e1', '/api/documents/d1'])
+  })
+})

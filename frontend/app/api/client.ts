@@ -6,15 +6,19 @@ import type { DocumentRecord, DocumentType, ExecutionStatus } from '../../shared
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
-/** `GET /api/documents` item; also the answer to an upload. */
-interface DocumentRead {
+/** What never changes about a Document. */
+interface DocumentIdentity {
   id: string
   filename: string
   mime_type: string
+  created_at: string
+}
+
+/** `GET /api/documents` item; also the answer to an upload. */
+interface DocumentRead extends DocumentIdentity {
   document_type: DocumentType | null
   status: ExecutionStatus
   execution_id: string
-  created_at: string
 }
 
 /** `GET /api/executions/{id}` */
@@ -51,6 +55,20 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
     return body as T
   }
 
+  // Following an Execution reads it again and again; its Document is read only once.
+  const identities = new Map<string, DocumentIdentity>()
+
+  /** A failed read throws before anything is kept, so the next call tries again. */
+  async function readIdentity(documentId: string): Promise<DocumentIdentity> {
+    let identity = identities.get(documentId)
+    if (!identity) {
+      const { id, filename, mime_type, created_at } = await request<DocumentRead>(`/documents/${documentId}`, readError([404]))
+      identity = { id, filename, mime_type, created_at }
+      identities.set(documentId, identity)
+    }
+    return identity
+  }
+
   return {
     async uploadDocument(file: File): Promise<DocumentRecord> {
       const form = new FormData()
@@ -74,7 +92,7 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
     async getExecution(id: string): Promise<DocumentRecord> {
       // 422 here means the id in the URL is not even a UUID.
       const execution = await request<ExecutionRead>(`/executions/${encodeURIComponent(id)}`, readError([404, 422]))
-      const document = await request<DocumentRead>(`/documents/${execution.document_id}`, readError([404]))
+      const document = await readIdentity(execution.document_id)
       return {
         ...toRecord({ ...document, execution_id: id, status: execution.status, document_type: execution.document_type }),
         errors: Object.fromEntries(execution.issues.map(i => [i.field, i.reason])),
