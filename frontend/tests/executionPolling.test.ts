@@ -4,11 +4,12 @@ import type { ApiError } from '../app/api/errors'
 import type { DocumentRecord, ExecutionStatus } from '../shared/types/documents'
 import { documentRead, fakeApi, fakeClock, settle } from './fakes'
 
-/** The two replies one read of an Execution consumes. */
-const read = (status: ExecutionStatus) => [
-  { body: { document_id: 'd1', status, document_type: 'invoice', issues: [], completed_at: null } },
-  { body: documentRead() },
-]
+/** The reply every read of an Execution consumes. */
+const reread = (status: ExecutionStatus) =>
+  ({ body: { document_id: 'd1', status, document_type: 'invoice', issues: [], completed_at: null } })
+
+/** The first read also consumes its Document. */
+const read = (status: ExecutionStatus) => [reread(status), { body: documentRead() }]
 
 function setup() {
   const network = fakeApi()
@@ -32,7 +33,7 @@ function setup() {
 describe('following an Execution', () => {
   it('reads again every 1.5 s and stops once it is no longer in progress', async () => {
     const { network, clock, state, announced, polling } = setup()
-    network.reply(...read('pending'), ...read('running'), ...read('completed'))
+    network.reply(...read('pending'), reread('running'), reread('completed'))
     await polling.load()
     expect(state.doc.value?.status).toBe('pending')
     expect(state.lastPolledAt.value).toEqual(clock.now())
