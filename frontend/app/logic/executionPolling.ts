@@ -1,9 +1,9 @@
 // Follows one Execution while it can still change. No Nuxt imports.
 import type { ApiError } from '../api/errors'
 import type { DocumentRecord } from '../../shared/types/documents'
-import { POLL_MS, STATUSES } from '../utils/documents'
+import { STATUSES } from '../utils/documents'
 import type { Clock } from './clock'
-import { asApiError, isInProgress, type Cell } from './common'
+import { asApiError, isInProgress, pollDelay, type Cell } from './common'
 
 export interface ExecutionPollingDeps {
   id: string
@@ -21,6 +21,7 @@ export interface ExecutionPollingDeps {
 export function createExecutionPolling({ id, getExecution, state, announce, clock }: ExecutionPollingDeps) {
   let timer: unknown
   let stopped = false
+  let failures = 0
   let inFlight: Promise<void> | null = null
 
   /** One read at a time, so a manual retry never starts a second polling loop. */
@@ -37,17 +38,19 @@ export function createExecutionPolling({ id, getExecution, state, announce, cloc
       const before = state.doc.value?.status
       state.doc.value = next
       state.error.value = null
+      failures = 0
       state.lastPolledAt.value = clock.now()
       if (before && before !== next.status) announce(`Execução: ${STATUSES[next.status].label.toLowerCase()}`)
     }
     catch (error) {
       if (stopped) return
       state.error.value = asApiError(error)
+      failures++
       if (state.error.value.kind === 'not_found') return
     }
     // An unreachable API is retried too, so the screen recovers by itself.
     const doc = state.doc.value
-    if (state.error.value || (doc && isInProgress(doc))) timer = clock.setTimeout(load, POLL_MS)
+    if (state.error.value || (doc && isInProgress(doc))) timer = clock.setTimeout(load, pollDelay(failures))
   }
 
   function stop() {

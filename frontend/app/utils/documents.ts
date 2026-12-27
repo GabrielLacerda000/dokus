@@ -18,6 +18,7 @@ export const STATUSES: Record<ExecutionStatus, { label: string, tone: string, ic
 }
 
 export const POLL_MS = 1500
+export const MAX_POLL_MS = 30_000
 
 export const STEP_LABELS: Record<StepKey, string> = {
   queue: 'Na fila',

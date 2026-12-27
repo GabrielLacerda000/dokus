@@ -52,9 +52,37 @@ describe('following an Execution', () => {
     await polling.load()
     expect(state.error.value).toMatchObject({ kind: 'unavailable' })
 
-    await clock.advance(1500)
+    await clock.advance(3000)
 
     expect(state.error.value).toBeNull()
+    expect(state.doc.value?.status).toBe('completed')
+  })
+
+  it('waits twice as long after each failed read, up to 30 s', async () => {
+    const { network, clock, polling } = setup()
+    network.reply(...Array.from({ length: 7 }, () => ({ status: 500 })))
+    await polling.load()
+
+    for (const [reads, wait] of [3000, 6000, 12_000, 24_000, 30_000, 30_000].entries()) {
+      await clock.advance(wait - 1)
+      expect(network.urls()).toHaveLength(reads + 1)
+      await clock.advance(1)
+      expect(network.urls()).toHaveLength(reads + 2)
+    }
+  })
+
+  it('goes back to 1.5 s once a read succeeds', async () => {
+    const { network, clock, state, polling } = setup()
+    network.reply({ status: 500 }, { status: 500 }, ...read('running'), { status: 500 }, reread('completed'))
+    await polling.load()
+    await clock.advance(3000)
+    await clock.advance(6000)
+    expect(state.doc.value?.status).toBe('running')
+
+    await clock.advance(1500)
+    expect(state.error.value).toMatchObject({ kind: 'unavailable' })
+
+    await clock.advance(3000)
     expect(state.doc.value?.status).toBe('completed')
   })
 
