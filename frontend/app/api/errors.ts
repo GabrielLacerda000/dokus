@@ -26,6 +26,10 @@ const notFound = () => new ApiError('not_found', 'Não encontrado', 'Este regist
 export const unavailable = () =>
   new ApiError('unavailable', 'Sem conexão com a API', 'Não foi possível falar com o servidor do Dokus. Confira se ele está no ar e tente de novo.')
 
+/** An upload with no answer: the server may have received it all the same. */
+export const unconfirmedUpload = () =>
+  new ApiError('unavailable', 'Sem resposta: o arquivo pode ter chegado', 'Confira a lista de documentos. Se ele não estiver lá, envie o mesmo arquivo de novo, sem recarregar a página, para não criar uma cópia.')
+
 /**
  * A refused read says nothing about a file. Only the statuses in `missing` mean there is no such
  * resource; anything else (a 429, say) may pass, so it is reported as unavailable and retried.

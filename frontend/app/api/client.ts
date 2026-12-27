@@ -1,7 +1,8 @@
 // The REST API, as the front end sees it. Plain TypeScript (no Nuxt imports), so it is testable.
 import type { ApiError } from './errors'
-import { readError, unavailable, uploadError } from './errors'
+import { readError, unavailable, unconfirmedUpload, uploadError } from './errors'
 import { stepsFor } from './pipeline'
+import { createUploadKeys } from './uploadKeys'
 import type { DocumentRecord, DocumentType, ExecutionStatus } from '../../shared/types/documents'
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
@@ -69,11 +70,29 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
     return identity
   }
 
+  const uploadKeys = createUploadKeys()
+
   return {
     async uploadDocument(file: File): Promise<DocumentRecord> {
+      const key = await uploadKeys.keyFor(file)
       const form = new FormData()
       form.append('file', file, file.name)
-      return toRecord(await request<DocumentRead>('/documents', uploadError, { method: 'POST', body: form, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) }))
+      try {
+        const read = await request<DocumentRead>('/documents', uploadError, {
+          method: 'POST',
+          headers: { 'Idempotency-Key': key },
+          body: form,
+          signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+        })
+        uploadKeys.answered(key)
+        return toRecord(read)
+      }
+      catch (error) {
+        // `request` throws only ApiError. With no answer the file may have arrived: keep its key.
+        if ((error as ApiError).kind === 'unavailable') throw unconfirmedUpload()
+        uploadKeys.answered(key)
+        throw error
+      }
     },
 
     async listDocuments(): Promise<DocumentRecord[]> {
