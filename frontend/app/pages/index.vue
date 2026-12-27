@@ -1,7 +1,7 @@
 <script setup lang="ts">
 useHead({ title: 'Enviar documento — Dokus' })
-const { newestFirst } = useDocuments()
-const recent = computed(() => newestFirst.value.slice(0, 3))
+const { documents, loaded, listError } = useDocuments()
+const recent = computed(() => documents.value.slice(0, 3))
 </script>
 
 <template>
@@ -23,6 +23,9 @@ const recent = computed(() => newestFirst.value.slice(0, 3))
         </div>
         <div class="spec-sec">
           <p class="t-label">Enviados recentemente</p>
+          <p v-if="listError" class="ink-2 t-caption" role="alert">{{ listError.title }}. A lista não pôde ser atualizada.</p>
+          <p v-else-if="!loaded" class="muted t-caption">Carregando…</p>
+          <p v-else-if="!recent.length" class="muted t-caption">Nenhum documento ainda.</p>
           <div class="recent">
             <button v-for="d in recent" :key="d.id" type="button" @click="navigateTo(executionPath(d))">
               <span class="r-name od-truncate">{{ d.filename }}</span>

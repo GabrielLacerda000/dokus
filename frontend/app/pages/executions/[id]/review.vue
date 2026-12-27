@@ -1,6 +1,8 @@
 <script setup lang="ts">
-const doc = useExecution()
-if (doc.value && doc.value.status !== 'awaiting_review') await navigateTo(executionPath(doc.value), { replace: true })
+const { doc, error: loadError, freshStatus, reload } = useExecution()
+watch(freshStatus, (status) => {
+  if (status && status !== 'awaiting_review') navigateTo(executionPath(doc.value!), { replace: true })
+})
 useHead({ title: () => `Revisão humana · ${doc.value?.filename ?? ''} — Dokus` })
 
 const { fields, editable, draft, errors, refused, sending, commit, submit, discard } = useReview(doc)
@@ -40,11 +42,12 @@ async function approve() {
 </script>
 
 <template>
-  <ExecutionNotFound v-if="!doc" />
+  <ExecutionFallback v-if="!doc" :error="loadError" @retry="reload" />
+  <ScreenPending v-else-if="!Object.keys(doc.data).length" :doc="doc" />
   <section v-else class="page" aria-labelledby="h-rev">
     <BackCrumb />
     <PageHeader eyebrow="Revisão humana · fluxo pausado" :title="doc.filename" title-id="h-rev" variant="doc">
-      <template #badges><TypeBadge :doc="doc" /><StatusBadge :status="doc.status" /><span class="t-caption muted mono">confiança {{ formatPercent(doc.confidence) }} · 2 tentativas</span></template>
+      <template #badges><TypeBadge :doc="doc" /><StatusBadge :status="doc.status" /></template>
     </PageHeader>
 
     <ReviewTabs v-model="tab" :error-count="errorCount" />

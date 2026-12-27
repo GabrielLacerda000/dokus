@@ -119,7 +119,7 @@ centred `.page`. A screen starts with `.page-head`: eyebrow (`.t-label`), then t
 | Sheet | `.sheet`, `.sheet-head`, `.sheet-body`, `.ruler` | |
 | `AppBanner` | `.banner[data-tone]` | Explains what happened and what to do |
 | `ToastRegion` | `.toast` | Max 3; 4.5s, or 7s with an action |
-| `PipelineStepper` | `.stepper`, `.step[data-state]` | The retry step has a square node and an "automática" tag |
+| `PipelineStepper` | `.stepper`, `.step[data-state]` | Steps come from the Execution status alone: no times, notes or retry step |
 | `ExtractedField` | `.xf`, `.xf--error`, `.xf--corrected` | A correction shows who, when and the old value |
 | `ReviewField` | `.f-row`, `.f-input` | Help line shows the extracted value, format and source line |
 | `ExecutionStamp` | `.stamp--done`, `--reject`, `--fail` | Each has its own border shape |

@@ -93,7 +93,7 @@
 /* ---------- Resultado ---------- */
 .result-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-3); align-items: start; }
 .badges { display: flex; flex-wrap: wrap; gap: var(--s-1); align-items: center; }
-.summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .summary > div { padding: var(--s-2) var(--s-3); display: grid; gap: 6px; align-content: start; }
 .summary > div + div { border-left: var(--line) solid var(--c-rule); }
 .summary .big { font-family: var(--font-mono); font-size: var(--t-20); font-weight: var(--w-medium); }
@@ -207,7 +207,7 @@ details.muted-data .xf { opacity: 0.72; }
 
   .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .summary > div:nth-child(3) { border-left: 0; }
-  .summary > div:nth-child(n+3) { border-top: var(--line) solid var(--c-rule); }
+  .summary > div:nth-child(3) { grid-column: 1 / -1; border-top: var(--line) solid var(--c-rule); }
   .result-head, .final-card { grid-template-columns: minmax(0, 1fr); }
   .result-head .stamp, .final-card .stamp { justify-self: start; order: -1; }
   .final-card { padding: var(--s-3) var(--s-2); }

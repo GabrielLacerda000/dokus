@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { validate } from '~/mocks/validate'
 
-const doc = useExecution()
-if (doc.value && doc.value.status !== 'completed') await navigateTo(executionPath(doc.value), { replace: true })
+const { doc, error: loadError, freshStatus, reload } = useExecution()
+watch(freshStatus, (status) => {
+  if (status && status !== 'completed') navigateTo(executionPath(doc.value!), { replace: true })
+})
 useHead({ title: () => `Resultado · ${doc.value?.filename ?? ''} — Dokus` })
 
 const fields = computed(() => doc.value ? SCHEMAS[doc.value.documentType] : [])
@@ -18,7 +20,8 @@ function flash() {
 </script>
 
 <template>
-  <ExecutionNotFound v-if="!doc" />
+  <ExecutionFallback v-if="!doc" :error="loadError" @retry="reload" />
+  <ScreenPending v-else-if="!Object.keys(doc.data).length" :doc="doc" />
   <section v-else class="page" aria-labelledby="h-res">
     <BackCrumb />
     <header class="result-head">

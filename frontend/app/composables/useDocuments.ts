@@ -1,69 +1,71 @@
-// The only door between the UI and its data. Swap the mock calls for the REST API here.
+// The only door between the UI and its data.
 import type { DocumentRecord, ExtractedData } from '~~/shared/types/documents'
-import { advance, createDocument, resumeSeeded, setStep, type Sample } from '~/mocks/engine'
-import { seedDocuments } from '~/mocks/seed'
-import { validate } from '~/mocks/validate'
+import { createDokusApi } from '~/api/client'
+import { ApiError, unavailable } from '~/api/errors'
+
+export const api = createDokusApi((url, init) => fetch(url, init))
+
+export const asApiError = (error: unknown) => error instanceof ApiError ? error : unavailable()
+
+export const isInProgress = (d: DocumentRecord) => d.status === 'pending' || d.status === 'running'
+
+// Outside the composable: every caller shares the request in flight.
+let inFlight: Promise<void> | null = null
+let stale = false
 
 export function useDocuments() {
-  const documents = useState<DocumentRecord[]>('documents', () => {
-    const docs = seedDocuments()
-    docs.filter(d => d.status === 'running').forEach(resumeSeeded)
-    return docs
-  })
+  const documents = useState<DocumentRecord[]>('documents', () => [])
+  const loaded = useState('documents-loaded', () => false)
+  /** Set while the last attempt to read the list failed. */
+  const listError = useState<ApiError | null>('documents-error', () => null)
   const { toast } = useToasts()
-  const { announce } = useLiveMessage()
   const router = useRouter()
 
-  const newestFirst = computed(() => [...documents.value].sort((a, b) => +b.createdAt - +a.createdAt))
   const awaitingReview = computed(() => documents.value.filter(d => d.status === 'awaiting_review').length)
-  const byExecution = (id: string) => documents.value.find(d => d.executionId === id)
 
-  function upload(file: { name: string, size: number, extension: string }, sample?: Sample) {
-    documents.value.unshift(createDocument(file, sample))
-    return documents.value[0]!
-  }
-
-  function poll() {
-    for (const doc of documents.value) {
-      if (doc.status !== 'running') continue
-      const before = doc.steps.map(s => s.state).join()
-      const event = advance(doc)
-      const current = doc.steps.find(s => s.state === 'active' || s.state === 'waiting' || s.state === 'failed')
-      if (current && before !== doc.steps.map(s => s.state).join() && router.currentRoute.value.params.id === doc.executionId) {
-        announce(`${STEP_LABELS[current.key]}: ${stepStateLabel(current).toLowerCase()}`)
-      }
-      if (!event) continue
+  function notify(next: DocumentRecord[]) {
+    const running = new Set(documents.value.filter(isInProgress).map(d => d.executionId))
+    for (const doc of next) {
+      if (!running.has(doc.executionId)) continue
       const open = () => { router.push(executionPath(doc)) }
-      if (event === 'awaiting_review') toast({ tone: 'warning', icon: 'user', title: 'Fluxo pausado para revisão', text: doc.filename, action: { label: 'Revisar', run: open } })
-      if (event === 'completed') toast({ tone: 'success', icon: 'check', title: 'Documento concluído', text: doc.filename, action: { label: 'Ver resultado', run: open } })
-      if (event === 'failed') toast({ tone: 'danger', icon: 'alertCircle', title: 'A execução falhou', text: doc.filename, action: { label: 'Ver detalhes', run: open } })
+      if (doc.status === 'awaiting_review') toast({ tone: 'warning', icon: 'user', title: 'Fluxo pausado para revisão', text: doc.filename, action: { label: 'Revisar', run: open } })
+      if (doc.status === 'completed') toast({ tone: 'success', icon: 'check', title: 'Documento concluído', text: doc.filename, action: { label: 'Ver resultado', run: open } })
+      if (doc.status === 'failed') toast({ tone: 'danger', icon: 'alertCircle', title: 'A execução falhou', text: doc.filename, action: { label: 'Ver detalhes', run: open } })
     }
   }
 
-  /** Mirrors POST /api/executions/{id}/review: invalid corrections do not resume the run. */
-  function approve(doc: DocumentRecord, values: ExtractedData) {
-    const { errors } = validate(doc.documentType, values)
-    if (Object.keys(errors).length) return { errors, changed: 0 }
-    const now = new Date()
-    const changed = Object.keys(values).filter(k => typeof values[k] === 'string' && values[k] !== doc.data[k])
-    for (const k of changed) doc.corrections[k] = { was: String(doc.data[k]), by: 'Você', at: now }
-    doc.data = values
-    doc.errors = {}
-    setStep(doc, 'review', 'done', `Aprovada com ${changed.length} ${changed.length === 1 ? 'correção' : 'correções'} por você.`)
-    setStep(doc, 'finalize', 'done', 'Resultado gravado')
-    doc.status = 'completed'
-    doc.finishedAt = now
-    return { errors, changed: changed.length }
+  /** Reads the whole list again. A call made during a read gets one more read after it. */
+  function refresh(): Promise<void> {
+    if (inFlight) {
+      stale = true
+      return inFlight
+    }
+    inFlight = (async () => {
+      do {
+        stale = false
+        try {
+          const next = await api.listDocuments()
+          notify(next)
+          documents.value = next
+          loaded.value = true
+          listError.value = null
+        }
+        catch (error) {
+          listError.value = asApiError(error)
+        }
+      } while (stale)
+    })().finally(() => { inFlight = null })
+    return inFlight
   }
 
-  function reject(doc: DocumentRecord, reason: string) {
-    const now = new Date()
-    doc.rejection = { reason, by: 'Você', at: now }
-    setStep(doc, 'review', 'done', 'Decisão: rejeitar, por você.')
-    setStep(doc, 'finalize', 'skipped', 'Não executada')
-    doc.status = 'rejected'
-    doc.finishedAt = now
+  // TODO(#28): POST /api/executions/{id}/review
+  function approve(_doc: DocumentRecord, _values: ExtractedData): { errors: Record<string, string>, changed: number } {
+    throw new Error('review is not wired to the API yet (#28)')
   }
 
-  return { documents, newestFirst, awaitingReview, byExecution, upload, poll, approve, reject }
+  function reject(_doc: DocumentRecord, _reason: string): void {
+    throw new Error('review is not wired to the API yet (#28)')
+  }
+
+  return { documents, loaded, listError, awaitingReview, refresh, approve, reject }
 }

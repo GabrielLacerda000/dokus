@@ -1,16 +1,11 @@
 export type DocumentType = 'contract' | 'invoice' | 'commercial_proposal' | 'unknown'
 export type ExecutionStatus = 'pending' | 'running' | 'awaiting_review' | 'completed' | 'rejected' | 'failed'
-export type StepKey = 'classify' | 'extract' | 'validate' | 'retry' | 'review' | 'finalize'
+export type StepKey = 'queue' | 'processing' | 'review' | 'finalize'
 export type StepState = 'pending' | 'active' | 'done' | 'failed' | 'waiting' | 'skipped'
 
 export interface Step {
   key: StepKey
   state: StepState
-  note?: string | null
-  at?: Date
-  startedAt?: Date
-  durationMs?: number
-  isNew?: boolean
 }
 
 export interface LineItem {
@@ -39,14 +34,11 @@ export interface DocumentRecord {
   id: string
   executionId: string
   filename: string
-  size: number
   extension: string
   createdAt: Date
   finishedAt?: Date
-  lastPolledAt?: Date
   documentType: DocumentType
   classified: boolean
-  confidence: number
   status: ExecutionStatus
   data: ExtractedData
   errors: Record<string, string>

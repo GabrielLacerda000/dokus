@@ -129,7 +129,7 @@ a:hover { color: var(--c-action-hover); }
 .badge-status[data-tone="progress"] { color: var(--c-progress); background: var(--c-progress-bg); border-color: var(--c-progress-line); }
 .badge-status[data-tone="neutral"]  { color: var(--c-neutral);  background: var(--c-neutral-bg);  border-color: var(--c-neutral-line); }
 .badge-status[data-tone="annot"]    { color: var(--c-annot);    background: var(--c-annot-bg);    border-color: var(--c-annot-line); border-style: dashed; }
-.badge-status[data-tone="progress"] .od-icon.spin { animation: spin 1.2s linear infinite; }
+.od-icon.spin { animation: spin 1.2s linear infinite; }
 
 /* =========================================================
    Folha (papel) com régua
@@ -245,14 +245,6 @@ a:hover { color: var(--c-action-hover); }
 }
 .dz-file .od-icon { --od-icon-size: 24px; color: var(--c-ink-2); }
 .dz-file-meta { display: grid; gap: 2px; min-width: 0; }
-.progress {
-  height: 6px; border-radius: var(--r-pill); background: var(--c-rule); overflow: hidden;
-}
-.progress > span {
-  display: block; height: 100%; width: 100%; background: var(--c-progress);
-  transform-origin: left center; transform: scaleX(var(--p, 0));
-  transition: transform var(--m-base) linear;
-}
 
 /* =========================================================
    Filtros (chips)
@@ -330,7 +322,6 @@ a:hover { color: var(--c-action-hover); }
 .step[data-state="failed"]  .step-node { border-color: var(--c-danger); color: var(--c-danger); background: var(--c-danger-bg); }
 .step[data-state="waiting"] .step-node { border-color: var(--c-warning); color: var(--c-warning); background: var(--c-warning-bg); }
 .step[data-state="skipped"] .step-node { border-style: dashed; }
-.step[data-kind="retry"] .step-node { border-radius: var(--r-2); }
 .step-body { display: grid; gap: 2px; padding-top: 8px; min-width: 0; }
 .step-title { font-weight: var(--w-semi); }
 .step-state { font-size: var(--t-14); color: var(--c-ink-2); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -338,15 +329,6 @@ a:hover { color: var(--c-action-hover); }
 .step[data-state="done"]    .step-state { color: var(--c-success); }
 .step[data-state="failed"]  .step-state { color: var(--c-danger); }
 .step[data-state="waiting"] .step-state { color: var(--c-warning); }
-.step-note { font-size: var(--t-14); color: var(--c-ink-2); margin-top: var(--s-half); }
-.step-note .mono { font-size: var(--t-12); }
-.step-time { padding-top: 10px; font-family: var(--font-mono); font-size: var(--t-12); color: var(--c-ink-3); white-space: nowrap; }
-.step.is-new { animation: step-in var(--m-slow) var(--ease-out); }
-@keyframes step-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
-.step-tag {
-  font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase;
-  padding: 1px 6px; border: var(--line) dashed var(--c-warning-line); color: var(--c-warning); border-radius: var(--r-1);
-}
 
 /* Stepper compacto horizontal (mini) */
 .mini-steps { display: flex; align-items: center; gap: 4px; }
@@ -441,16 +423,6 @@ a:hover { color: var(--c-action-hover); }
 .stamp-in { animation: stamp-in var(--m-slow) var(--ease-out); }
 @keyframes stamp-in { from { opacity: 0; transform: scale(1.15) rotate(-8deg); } }
 
-/* Confiança */
-.conf { display: grid; gap: 4px; min-width: 140px; }
-.conf-top { display: flex; justify-content: space-between; gap: var(--s-1); font-size: var(--t-14); }
-.conf-top b { font-family: var(--font-mono); font-weight: var(--w-semi); }
-.conf-bar { display: block; height: 6px; border-radius: var(--r-pill); background: var(--c-rule); overflow: hidden; position: relative; }
-.conf-bar > span { position: absolute; inset: 0; background: var(--c-ink-2); transform-origin: left; transform: scaleX(var(--v, 0)); }
-.conf-bar::after { /* limiar 80% */
-  content: ""; position: absolute; top: -2px; bottom: -2px; left: 80%; width: 2px; background: var(--c-ink);
-}
-
 /* =========================================================
    Diálogo
    ========================================================= */
@@ -476,7 +448,7 @@ dialog.dlg[open] { animation: dlg-in var(--m-base) var(--ease-out); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
-  .step[data-state="active"] .step-node .od-icon, .btn-spin, .badge-status .od-icon.spin { animation: none !important; }
+  .step[data-state="active"] .step-node .od-icon, .btn-spin, .od-icon.spin { animation: none !important; }
 }
 
 @media (pointer: coarse) {

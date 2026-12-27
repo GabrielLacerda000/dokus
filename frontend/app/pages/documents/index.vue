@@ -3,38 +3,43 @@ import type { FilterKey } from '~/utils/filters'
 
 const route = useRoute()
 const router = useRouter()
-const { documents, newestFirst, awaitingReview } = useDocuments()
+const { documents, loaded, listError, awaitingReview, refresh } = useDocuments()
 
 const type = computed(() => String(route.query.type ?? 'all'))
 const status = computed(() => String(route.query.status ?? 'all'))
 const title = computed(() => status.value === 'awaiting_review' ? 'Fila de revisão' : 'Documentos')
 useHead({ title: () => `${title.value} — Dokus` })
 
-const rows = computed(() => newestFirst.value.filter(d => matchesFilter(d, 'type', type.value) && matchesFilter(d, 'status', status.value)))
+const rows = computed(() => documents.value.filter(d => matchesFilter(d, 'type', type.value) && matchesFilter(d, 'status', status.value)))
 
 const setFilter = (key: FilterKey, value: string) =>
   router.replace({ query: { ...route.query, [key]: value === 'all' ? undefined : value } })
 
 const typeName = computed(() => TYPE_FILTERS.find(f => f[0] === type.value)?.[1])
 const statusName = computed(() => STATUS_FILTERS.find(f => f[0] === status.value)?.[1])
-
-const loading = ref(true)
-onMounted(() => setTimeout(() => { loading.value = false }, 520))
 </script>
 
 <template>
   <section class="page" aria-labelledby="h-list">
     <PageHeader eyebrow="Arquivo" :title="title" title-id="h-list">
-      <p class="ink-2">{{ documents.length }} {{ documents.length === 1 ? 'documento' : 'documentos' }} · {{ awaitingReview ? `${awaitingReview} aguardando revisão` : 'nenhum aguardando revisão' }}</p>
+      <p v-if="loaded" class="ink-2">{{ documents.length }} {{ documents.length === 1 ? 'documento' : 'documentos' }} · {{ awaitingReview ? `${awaitingReview} aguardando revisão` : 'nenhum aguardando revisão' }}</p>
       <template #actions>
         <BaseButton to="/" icon="upload">Enviar documento</BaseButton>
       </template>
     </PageHeader>
 
-    <DocumentFilters :documents="documents" :type="type" :status="status" @change="setFilter" />
+    <DocumentFilters v-if="loaded" :documents="documents" :type="type" :status="status" @change="setFilter" />
+
+    <AppBanner v-if="loaded && listError" tone="danger" icon="alertCircle" :title="listError.title" role="alert">
+      <p class="banner-text">A lista abaixo pode estar desatualizada. {{ listError.text }}</p>
+    </AppBanner>
 
     <BaseSheet class="list-sheet">
-      <DocumentTable v-if="loading" :documents="[]" loading />
+      <EmptyState v-if="!loaded && listError" icon="alertCircle" :title="listError.title">
+        {{ listError.text }}
+        <template #actions><BaseButton icon="refresh" @click="refresh">Tentar de novo</BaseButton></template>
+      </EmptyState>
+      <DocumentTable v-else-if="!loaded" :documents="[]" loading />
       <EmptyState v-else-if="!documents.length" icon="fileText" title="Nenhum documento ainda">
         Quando você enviar um contrato, fatura ou proposta, ele aparece aqui com o tipo e o status da execução.
         <template #actions><BaseButton to="/" icon="upload">Enviar o primeiro documento</BaseButton></template>
