@@ -8,6 +8,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 
 ONE_ACTIVE_EXECUTION_INDEX = "uq_executions_one_active_per_document"
+IDEMPOTENCY_KEY_INDEX = "uq_documents_idempotency_key"
+IDEMPOTENCY_KEY_MAX_LENGTH = 255
 ACTIVE_STATUSES_SQL = "status IN ('pending', 'running', 'awaiting_review')"
 # Keep in sync with ExecutionStatus (a test checks it).
 STATUSES_CHECK_SQL = (
@@ -19,12 +21,15 @@ class Document(Base):
     """A submitted file. It has no status column: status derives from its latest Execution."""
 
     __tablename__ = "documents"
+    __table_args__ = (Index(IDEMPOTENCY_KEY_INDEX, "idempotency_key", unique=True),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     filename: Mapped[str] = mapped_column(String(255))
     file_path: Mapped[str] = mapped_column(String(512))
     mime_type: Mapped[str] = mapped_column(String(100))
     document_type: Mapped[str | None] = mapped_column(String(50))
+    # Sent by the client so that a repeated upload creates nothing new.
+    idempotency_key: Mapped[str | None] = mapped_column(String(IDEMPOTENCY_KEY_MAX_LENGTH))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

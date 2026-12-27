@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createUpload, type UploadState } from '../app/logic/upload'
 import type { DocumentRecord } from '../shared/types/documents'
 import { documentRead, fakeApi, settle } from './fakes'
 
-function setup() {
-  const network = fakeApi()
+/** A dropzone; leaving the screen and coming back gives a new one over the same API. */
+function setup(network = fakeApi()) {
   const state = {
     state: { value: 'idle' as UploadState },
     file: { value: null as { name: string, size?: number } | null },
@@ -57,9 +57,9 @@ describe('file checks', () => {
     network.reply({ status: 202, body: documentRead() })
 
     upload.handleFiles([file('limite.txt', 'a'.repeat(10 * MB))])
-    await settle()
 
-    expect(network.urls()).toHaveLength(1)
+    // Reading 10 MB can take longer than `settle` waits.
+    await vi.waitFor(() => expect(network.urls()).toHaveLength(1))
   })
 
   it.each([[null], [undefined], [[]]])('does nothing with %j', (files) => {
@@ -111,7 +111,7 @@ describe('submitting a file', () => {
     await settle()
 
     expect(state.state.value).toBe('error')
-    expect(failures).toEqual(['contrato.txt: Sem conexão com a API'])
+    expect(failures).toEqual(['contrato.txt: Sem resposta: o arquivo pode ter chegado'])
   })
 
   it('highlights the dropzone only while dragging', () => {
@@ -121,5 +121,87 @@ describe('submitting a file', () => {
     expect(state.state.value).toBe('dragging')
     upload.setDragging(false)
     expect(state.state.value).toBe('idle')
+  })
+})
+
+describe('submitting again', () => {
+  const keys = (network: ReturnType<typeof fakeApi>) =>
+    network.requests.map(r => new Headers(r.init?.headers).get('Idempotency-Key'))
+  const noAnswer = () => new TypeError('fetch failed')
+  const accept = () => ({ status: 202, body: documentRead() })
+
+  /** Each call is a new pick: the browser hands over a new `File` every time. */
+  async function submit(upload: ReturnType<typeof setup>['upload'], ...picked: [name?: string, content?: string]) {
+    upload.handleFiles([file(...picked)])
+    await settle()
+  }
+
+  it.each([
+    ['no connection', noAnswer()],
+    ['a server error', { status: 500 }],
+  ])('tells the person the file may have arrived after %s', async (_case, reply) => {
+    const { network, state, upload } = setup()
+    network.reply(reply)
+
+    await submit(upload)
+
+    expect(state.error.value.title).toMatch(/pode ter chegado/)
+    expect(state.error.value.text).toMatch(/confira a lista/i)
+  })
+
+  it('sends the same key until the file gets an answer, even from another screen', async () => {
+    const { network, upload } = setup()
+    network.reply(noAnswer(), { status: 502 }, accept())
+
+    await submit(upload)
+    await submit(upload)
+    await submit(setup(network).upload)
+
+    const [first] = keys(network)
+    expect(first).toMatch(/^[0-9a-f]{32}$/)
+    expect(keys(network)).toEqual([first, first, first])
+  })
+
+  it('shares the key with an attempt still on its way', async () => {
+    const { network, upload } = setup()
+    network.hold()
+    network.hold()
+
+    await submit(upload)
+    await submit(setup(network).upload)
+
+    expect(keys(network)[1]).toBe(keys(network)[0])
+  })
+
+  it.each([
+    ['accepted', accept()],
+    ['refused', { status: 422, body: { detail: 'The file has no text content' } }],
+  ])('sends a new key once the file was %s', async (_case, answer) => {
+    const { network, upload } = setup()
+    network.reply(noAnswer(), answer, accept())
+
+    await submit(upload)
+    await submit(upload)
+    await submit(upload)
+
+    const [first, second, third] = keys(network)
+    expect(second).toBe(first)
+    expect(third).not.toBe(first)
+  })
+
+  it.each([
+    ['name', 'outro.txt', 'conteudo'],
+    ['content of the same size', 'contrato.txt', 'CONTEUDO'],
+  ])('sends a new key for a file with another %s', async (_case, name, content) => {
+    const { network, upload } = setup()
+    network.reply(noAnswer(), noAnswer(), accept())
+
+    await submit(upload)
+    await submit(upload, name, content)
+    await submit(upload)
+
+    const [first, other, again] = keys(network)
+    expect(other).not.toBe(first)
+    expect(again).toBe(first)
   })
 })

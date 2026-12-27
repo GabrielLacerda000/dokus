@@ -18,6 +18,7 @@ export function fakeApi() {
   })
   return {
     api,
+    requests,
     urls: () => requests.map(r => r.url),
     reply: (...next: (Reply | Error | Promise<Reply>)[]) => { replies.push(...next) },
     /** A reply the test sends later. */

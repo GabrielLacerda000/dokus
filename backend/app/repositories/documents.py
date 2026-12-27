@@ -8,11 +8,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.models import Document, Execution
-from app.models.document import ONE_ACTIVE_EXECUTION_INDEX
+from app.models.document import IDEMPOTENCY_KEY_INDEX, ONE_ACTIVE_EXECUTION_INDEX
 
 
 class ActiveExecutionError(Exception):
     """The Document already has a pending, running or awaiting_review Execution."""
+
+
+class DuplicateIdempotencyKeyError(Exception):
+    """Another Document was already created with this idempotency key."""
 
 
 @dataclass(frozen=True)
@@ -40,7 +44,13 @@ class DocumentRepository:
 
     async def add(self, document: Document, execution: Execution) -> None:
         self._session.add(document)
-        await self._session.flush()
+        try:
+            await self._session.flush()
+        except IntegrityError as exc:
+            await self._session.rollback()
+            if IDEMPOTENCY_KEY_INDEX in str(exc.orig):
+                raise DuplicateIdempotencyKeyError from exc
+            raise
         self._session.add(execution)
         await self._session.commit()
 
@@ -73,8 +83,12 @@ class DocumentRepository:
         return [DocumentWithStatus(d, e.id, e.status) for d, e in result.all()]
 
     async def get(self, document_id: uuid.UUID) -> DocumentWithStatus | None:
-        result = await self._session.execute(
-            _with_latest_execution().where(Document.id == document_id)
-        )
+        return await self._one(Document.id == document_id)
+
+    async def get_by_idempotency_key(self, key: str) -> DocumentWithStatus | None:
+        return await self._one(Document.idempotency_key == key)
+
+    async def _one(self, condition) -> DocumentWithStatus | None:
+        result = await self._session.execute(_with_latest_execution().where(condition))
         row = result.first()
         return DocumentWithStatus(row[0], row[1].id, row[1].status) if row else None
