@@ -62,6 +62,24 @@ export function fakeClock(start = '2026-12-20T10:00:00Z') {
   }
 }
 
+/** A tab the test hides and shows. */
+export function fakeVisibility() {
+  let hidden = false
+  const listeners = new Set<() => void>()
+  return {
+    isHidden: () => hidden,
+    onChange(listener: () => void) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    listeners: () => listeners.size,
+    set(next: boolean) {
+      hidden = next
+      for (const listener of [...listeners]) listener()
+    },
+  }
+}
+
 export const documentRead = (over: Record<string, unknown> = {}) => ({
   id: 'd1', filename: 'fatura.pdf', mime_type: 'application/pdf', document_type: 'invoice',
   status: 'completed', execution_id: 'e1', created_at: '2026-12-20T10:00:00Z', ...over,

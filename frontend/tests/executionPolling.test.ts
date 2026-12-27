@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createExecutionPolling } from '../app/logic/executionPolling'
 import type { ApiError } from '../app/api/errors'
 import type { DocumentRecord, ExecutionStatus } from '../shared/types/documents'
-import { documentRead, fakeApi, fakeClock, settle } from './fakes'
+import { documentRead, fakeApi, fakeClock, fakeVisibility, settle } from './fakes'
 
 /** The reply every read of an Execution consumes. */
 const reread = (status: ExecutionStatus) =>
@@ -14,6 +14,7 @@ const read = (status: ExecutionStatus) => [reread(status), { body: documentRead(
 function setup() {
   const network = fakeApi()
   const clock = fakeClock()
+  const visibility = fakeVisibility()
   const state = {
     doc: { value: undefined as DocumentRecord | undefined },
     error: { value: null as ApiError | null },
@@ -26,8 +27,9 @@ function setup() {
     state,
     announce: text => announced.push(text),
     clock,
+    visibility,
   })
-  return { network, clock, state, announced, polling }
+  return { network, clock, visibility, state, announced, polling }
 }
 
 describe('following an Execution', () => {
@@ -124,5 +126,49 @@ describe('following an Execution', () => {
 
     expect(state.doc.value).toBeUndefined()
     expect(clock.pending()).toBe(0)
+  })
+})
+
+describe('a hidden tab', () => {
+  it('makes no requests, and reads at once when it becomes visible', async () => {
+    const { network, clock, visibility, state, polling } = setup()
+    network.reply(...read('running'))
+    await polling.load()
+
+    visibility.set(true)
+    await clock.advance(60_000)
+    expect(network.urls()).toHaveLength(2)
+
+    network.reply(reread('completed'))
+    visibility.set(false)
+    await settle()
+    expect(state.doc.value?.status).toBe('completed')
+  })
+
+  it('schedules nothing after a read that ends while it is hidden', async () => {
+    const { network, clock, visibility, polling } = setup()
+    const answer = network.hold()
+    network.reply({ body: documentRead() })
+    const loading = polling.load()
+
+    visibility.set(true)
+    answer(reread('running'))
+    await loading
+
+    expect(clock.pending()).toBe(0)
+  })
+
+  it('asks for nothing on becoming visible once the Execution is final, or after leaving', async () => {
+    const { network, visibility, polling } = setup()
+    network.reply(...read('completed'))
+    await polling.load()
+
+    visibility.set(true)
+    visibility.set(false)
+    await settle()
+    expect(network.urls()).toHaveLength(2)
+
+    polling.stop()
+    expect(visibility.listeners()).toBe(0)
   })
 })
