@@ -586,6 +586,8 @@ Do not manually duplicate the entire graph state inside the application executio
 7. API returns HTTP 202 Accepted.
 8. Frontend polls the execution endpoint.
 
+The upload accepts an optional `Idempotency-Key` header. A repeated key returns the Document created by the first request, with the same 202 shape, and schedules no workflow.
+
 ## 8.3. Execution Response
 
 Example:

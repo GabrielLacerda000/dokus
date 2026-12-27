@@ -2,7 +2,8 @@
 import type { ApiError } from '../api/errors'
 import type { DocumentRecord } from '../../shared/types/documents'
 import type { Clock } from './clock'
-import { asApiError, isInProgress, pollDelay, type Cell } from './common'
+import { asApiError, isInProgress, type Cell } from './common'
+import { createPoller } from './poller'
 import type { Visibility } from './visibility'
 
 /** A toast about an Execution that stopped running. */
@@ -40,19 +41,16 @@ const NOTICES: Partial<Record<DocumentRecord['status'], Pick<Notice, 'tone' | 'i
 }
 
 export function createDocumentList({ listDocuments, listRecentDocuments, getDocument, state, notify, open, clock, visibility }: DocumentListDeps) {
-  let inFlight: Promise<void> | null = null
+  const poller = createPoller({ tick, clock, visibility })
   let stale = false
-  let failures = 0
-  let polling = false
-  let timer: unknown
   /** Set while the last read of the whole list failed; only that is retried by reading it all. */
   let fullReadFailed = false
   /** The Documents on the first page when a poll last read it. */
   let firstPage: Set<string> | null = null
-  let readPageLast = false
+  let lastReadWasFirstPage = false
   let lastReadAlone: string | undefined
 
-  function announce(next: DocumentRecord[]) {
+  function notifyStopped(next: DocumentRecord[]) {
     const running = new Set(state.documents.value.filter(isInProgress).map(d => d.executionId))
     for (const doc of next) {
       const notice = NOTICES[doc.status]
@@ -94,11 +92,11 @@ export function createDocumentList({ listDocuments, listRecentDocuments, getDocu
    */
   function readRecent() {
     const older = firstPage ? state.documents.value.filter(d => isInProgress(d) && !firstPage!.has(d.id)) : []
-    if (!readPageLast || !older.length) {
-      readPageLast = true
+    if (!lastReadWasFirstPage || !older.length) {
+      lastReadWasFirstPage = true
       return readFirstPage()
     }
-    readPageLast = false
+    lastReadWasFirstPage = false
     const next = older[(older.findIndex(d => d.id === lastReadAlone) + 1) % older.length]!
     lastReadAlone = next.id
     return readAlone(next.id)
@@ -106,60 +104,41 @@ export function createDocumentList({ listDocuments, listRecentDocuments, getDocu
 
   /** One read at a time. A refresh asked for during it follows it. */
   function run(first: () => Promise<DocumentRecord[]>): Promise<void> {
-    // The next poll is counted from the end of this read, whoever asked for it.
-    clock.clearTimeout(timer)
-    inFlight = (async () => {
+    return poller.run(async () => {
       let read = first
       do {
         stale = false
         try {
           const next = await read()
-          announce(next)
+          notifyStopped(next)
           state.documents.value = next
           state.listError.value = null
-          failures = 0
+          poller.succeeded()
         }
         catch (error) {
           state.listError.value = asApiError(error)
-          failures++
+          poller.failed()
         }
         read = readAll
       } while (stale)
-    })().finally(() => {
-      inFlight = null
-      schedule()
     })
-    return inFlight
   }
 
   /** Reads the whole list again. A call made during a read gets one more read after it. */
   function refresh(): Promise<void> {
-    if (!inFlight) return run(readAll)
-    stale = true
-    return inFlight
-  }
-
-  /** A single timer, so a manual retry never starts a second polling loop. */
-  function schedule() {
-    clock.clearTimeout(timer)
-    if (!polling || visibility.isHidden()) return
-    timer = clock.setTimeout(tick, pollDelay(failures))
+    if (poller.busy()) stale = true
+    return run(readAll)
   }
 
   function tick() {
     if (fullReadFailed) refresh()
     else if (state.listError.value || state.documents.value.some(isInProgress)) run(readRecent)
-    else schedule()
+    else poller.schedule()
   }
-
-  visibility.onChange(() => {
-    if (visibility.isHidden()) clock.clearTimeout(timer)
-    else if (polling && !inFlight) tick()
-  })
 
   /** Reads now, then again while something can still change and the tab is visible. */
   function poll() {
-    polling = true
+    poller.follow(true)
     refresh()
   }
 

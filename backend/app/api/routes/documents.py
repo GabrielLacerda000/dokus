@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, UploadFile
 from app.api.deps import get_document_service, get_scheduler
 from app.api.scheduling import WorkflowScheduler
 from app.api.schemas import DocumentPage, DocumentRead, ExecutionRead
-from app.models.document import IDEMPOTENCY_KEY_MAX_LENGTH
+from app.domain.documents.limits import IDEMPOTENCY_KEY_MAX_LENGTH
 from app.repositories.documents import ActiveExecutionError
 from app.services.document_parsing import InvalidDocumentError, file_too_large
 from app.services.documents import DocumentService

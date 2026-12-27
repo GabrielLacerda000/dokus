@@ -59,7 +59,7 @@ The frontend talks only to the REST API. It never sees LangGraph state or the LL
 - Human corrections must never be overwritten by a later LLM extraction. The review endpoint validates the submitted corrections before resuming the graph. The frontend never submits raw graph state.
 - LangChain is only for integrations that earn their place. LangGraph does not require it.
 
-**API**: `POST /api/documents` (returns 202 and schedules the workflow), `GET /api/documents[/{id}]`, `GET /api/executions/{id}[/result]`, `POST /api/executions/{id}/review`, `GET /api/health`. The frontend polls the execution endpoint.
+**API**: `POST /api/documents` (returns 202 and schedules the workflow, except that a repeated `Idempotency-Key` header returns the Document already created and schedules nothing), `GET /api/documents[/{id}]`, `GET /api/executions/{id}[/result]`, `POST /api/executions/{id}/review`, `GET /api/health`. The frontend polls the execution endpoint.
 
 **Async processing** uses FastAPI `BackgroundTasks`. This is not a durable queue: an unfinished task is lost if the process dies, and the checkpointer does not reschedule it. The PRD asks for this limitation to be documented and not "fixed" silently.
 

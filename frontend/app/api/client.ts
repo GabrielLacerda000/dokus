@@ -59,11 +59,14 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
   // Following an Execution reads it again and again; its Document is read only once.
   const identities = new Map<string, DocumentIdentity>()
 
+  const readDocument = (id: string) =>
+    request<DocumentRead>(`/documents/${encodeURIComponent(id)}`, readError([404]))
+
   /** A failed read throws before anything is kept, so the next call tries again. */
   async function readIdentity(documentId: string): Promise<DocumentIdentity> {
     let identity = identities.get(documentId)
     if (!identity) {
-      const { id, filename, mime_type, created_at } = await request<DocumentRead>(`/documents/${documentId}`, readError([404]))
+      const { id, filename, mime_type, created_at } = await readDocument(documentId)
       identity = { id, filename, mime_type, created_at }
       identities.set(documentId, identity)
     }
@@ -94,8 +97,10 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
       }
       catch (error) {
         // `request` throws only ApiError. With no answer the file may have arrived: keep its key.
-        if ((error as ApiError).kind === 'unavailable') throw unconfirmedUpload()
-        uploadKeys.answered(key)
+        const { kind } = error as ApiError
+        if (kind === 'unavailable') throw unconfirmedUpload()
+        // A passing refusal is no verdict on the file either.
+        if (kind !== 'busy') uploadKeys.answered(key)
         throw error
       }
     },
@@ -117,7 +122,7 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
     },
 
     async getDocument(id: string): Promise<DocumentRecord> {
-      return toRecord(await request<DocumentRead>(`/documents/${encodeURIComponent(id)}`, readError([404])))
+      return toRecord(await readDocument(id))
     },
 
     /** One Execution with its Document; it need not be the Document's latest one. */

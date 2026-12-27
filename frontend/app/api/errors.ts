@@ -1,8 +1,8 @@
 /**
  * `rejected`: the API refused the request. `not_found`: there is no such resource.
- * `unavailable`: the API could not be reached or broke.
+ * `unavailable`: the API could not be reached or broke. `busy`: it turned an upload away for now.
  */
-export type ApiErrorKind = 'rejected' | 'not_found' | 'unavailable'
+export type ApiErrorKind = 'rejected' | 'not_found' | 'unavailable' | 'busy'
 
 /** Carries the Portuguese message the screens show. */
 export class ApiError extends Error {
@@ -30,6 +30,10 @@ export const unavailable = () =>
 export const unconfirmedUpload = () =>
   new ApiError('unavailable', 'Sem resposta: o arquivo pode ter chegado', 'Confira a lista de documentos. Se ele não estiver lá, envie o mesmo arquivo de novo, sem recarregar a página, para não criar uma cópia.')
 
+/** A 408 or 429: the refusal is about the moment, not the file. */
+const busyUpload = () =>
+  new ApiError('busy', 'Envio não atendido agora', 'O servidor não atendeu o envio desta vez. Espere um pouco e envie o mesmo arquivo, sem recarregar a página, para não criar uma cópia.')
+
 /**
  * A refused read says nothing about a file. Only the statuses in `missing` mean there is no such
  * resource; anything else (a 429, say) may pass, so it is reported as unavailable and retried.
@@ -39,6 +43,7 @@ export const readError = (missing: number[]) => (status: number) =>
 
 export function uploadError(status: number, detail: unknown): ApiError {
   if (status >= 500) return unavailable()
+  if (status === 408 || status === 429) return busyUpload()
   if (status === 404) return notFound()
   const known = REJECTIONS.find(([pattern]) => pattern.test(String(detail)))
   return known

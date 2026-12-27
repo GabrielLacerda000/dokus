@@ -173,6 +173,19 @@ describe('submitting again', () => {
     expect(keys(network)[1]).toBe(keys(network)[0])
   })
 
+  it.each([408, 429])('keeps the key after a %i, a refusal that passes, and says to send again', async (status) => {
+    const { network, state, upload } = setup()
+    network.reply({ status, body: { detail: 'x' } }, accept())
+
+    await submit(upload)
+    expect(state.error.value.title).toBe('Envio não atendido agora')
+    expect(state.error.value.text).toMatch(/envie o mesmo arquivo/i)
+    await submit(upload)
+
+    const [first, second] = keys(network)
+    expect(second).toBe(first)
+  })
+
   it.each([
     ['accepted', accept()],
     ['refused', { status: 422, body: { detail: 'The file has no text content' } }],

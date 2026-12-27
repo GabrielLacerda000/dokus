@@ -25,8 +25,9 @@ export function useUpload() {
     state: { state, file, error },
     async accepted(doc) {
       toast({ tone: 'success', icon: 'check', title: 'Arquivo enviado', text: 'A execução começou. Você pode sair desta tela.' })
-      refresh()
-      if (!left) await navigateTo(`/executions/${doc.executionId}`)
+      // Navigating reads the list again (see the documents plugin); read here only without it.
+      if (left) refresh()
+      else await navigateTo(`/executions/${doc.executionId}`)
     },
     failed({ title }, name) {
       if (left) toast({ tone: 'danger', icon: 'alertCircle', title, text: name })

@@ -6,10 +6,10 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.domain.documents.limits import IDEMPOTENCY_KEY_MAX_LENGTH
 
 ONE_ACTIVE_EXECUTION_INDEX = "uq_executions_one_active_per_document"
 IDEMPOTENCY_KEY_INDEX = "uq_documents_idempotency_key"
-IDEMPOTENCY_KEY_MAX_LENGTH = 255
 ACTIVE_STATUSES_SQL = "status IN ('pending', 'running', 'awaiting_review')"
 # Keep in sync with ExecutionStatus (a test checks it).
 STATUSES_CHECK_SQL = (

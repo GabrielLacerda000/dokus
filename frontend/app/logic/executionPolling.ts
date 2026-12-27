@@ -3,7 +3,8 @@ import type { ApiError } from '../api/errors'
 import type { DocumentRecord } from '../../shared/types/documents'
 import { STATUSES } from '../utils/documents'
 import type { Clock } from './clock'
-import { asApiError, isInProgress, pollDelay, type Cell } from './common'
+import { asApiError, isInProgress, type Cell } from './common'
+import { createPoller } from './poller'
 import type { Visibility } from './visibility'
 
 export interface ExecutionPollingDeps {
@@ -21,55 +22,39 @@ export interface ExecutionPollingDeps {
 }
 
 export function createExecutionPolling({ id, getExecution, state, announce, clock, visibility }: ExecutionPollingDeps) {
-  let timer: unknown
+  const poller = createPoller({ tick: load, clock, visibility })
   let stopped = false
-  let failures = 0
-  let inFlight: Promise<void> | null = null
-  /** Whether the last read left something that can still change. */
-  let following = false
-
-  const unsubscribe = visibility.onChange(() => {
-    if (visibility.isHidden()) clock.clearTimeout(timer)
-    else if (following && !inFlight) load()
-  })
 
   /** One read at a time, so a manual retry never starts a second polling loop. */
   function load(): Promise<void> {
-    inFlight ??= read().finally(() => { inFlight = null })
-    return inFlight
+    return poller.run(read)
   }
 
   async function read() {
-    clock.clearTimeout(timer)
     try {
       const next = await getExecution(id)
       if (stopped) return
       const before = state.doc.value?.status
       state.doc.value = next
       state.error.value = null
-      failures = 0
+      poller.succeeded()
       state.lastPolledAt.value = clock.now()
       if (before && before !== next.status) announce(`Execução: ${STATUSES[next.status].label.toLowerCase()}`)
     }
     catch (error) {
       if (stopped) return
       state.error.value = asApiError(error)
-      failures++
-      if (state.error.value.kind === 'not_found') {
-        following = false
-        return
-      }
+      poller.failed()
+      if (state.error.value.kind === 'not_found') return poller.follow(false)
     }
     // An unreachable API is retried too, so the screen recovers by itself.
     const doc = state.doc.value
-    following = !!(state.error.value || (doc && isInProgress(doc)))
-    if (following && !visibility.isHidden()) timer = clock.setTimeout(load, pollDelay(failures))
+    poller.follow(!!(state.error.value || (doc && isInProgress(doc))))
   }
 
   function stop() {
     stopped = true
-    unsubscribe()
-    clock.clearTimeout(timer)
+    poller.stop()
   }
 
   return { load, stop }

@@ -37,7 +37,7 @@ Sample documents are Brazilian Portuguese; code, field names and documentation a
 - One automatic retry of the extraction, then human review through a LangGraph interrupt.
 - A review `decision` of `approve` (with optional `corrections`) or `reject`. Corrections are validated before the workflow resumes and are never overwritten by the model.
 - Asynchronous processing: `POST /api/documents` returns `202` and the client polls the Execution.
-- Uploads accept an optional `Idempotency-Key` header: a repeated key returns the Document already created and starts no new run. The front end reuses the key for the same file until the API accepts or refuses it; a page reload loses it.
+- Uploads accept an optional `Idempotency-Key` header: a repeated key returns the Document already created and starts no new Execution. The front end reuses the key for the same file until the API accepts the file or refuses it (a `408` or `429` is neither); a page reload loses it.
 - Resume from the PostgreSQL checkpoint, so a run waiting for Review survives a restart.
 - Structured JSON logs with request and Execution ids, token usage per Execution, and a manual evaluation harness with synthetic samples.
 
