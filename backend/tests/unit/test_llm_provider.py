@@ -27,6 +27,7 @@ def test_fake_provider_returns_canned_structured_response_and_usage():
 from types import SimpleNamespace  # noqa: E402
 
 import httpx  # noqa: E402
+import httpx2  # noqa: E402
 import pytest  # noqa: E402
 from google.genai import errors as genai_errors  # noqa: E402
 
@@ -94,6 +95,11 @@ def api_error(cls, code):
         api_error(genai_errors.ClientError, 429),
         api_error(genai_errors.ServerError, 503),
         httpx.ReadTimeout("slow"),
+        httpx2.ConnectTimeout("handshake"),
+        httpx2.ReadTimeout("slow"),
+        httpx2.ConnectError("refused"),
+        httpx2.RemoteProtocolError("server disconnected"),
+        httpx.RemoteProtocolError("server disconnected"),
     ],
 )
 def test_gemini_retries_transient_failure_then_succeeds(transient):
@@ -117,6 +123,49 @@ def test_gemini_gives_up_after_two_retries_with_clear_error():
 
     assert len(client.requests) == 3
     assert len(sleeps) == 2
+
+
+def rate_limited(retry_delay):
+    details = [{"@type": "type.googleapis.com/google.rpc.QuotaFailure", "violations": []}]
+    if retry_delay is not None:
+        details.append(
+            {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": retry_delay}
+        )
+    error = {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED", "details": details}
+    return genai_errors.ClientError(429, {"error": error})
+
+
+@pytest.mark.parametrize(
+    ("retry_delay", "waited"),
+    [
+        ("41s", 41.0),
+        ("10.4s", 10.4),
+        ("3600s", 60.0),  # capped
+        ("0s", 0.5),  # never shorter than the usual backoff
+        (None, 0.5),
+        ("soon", 0.5),
+    ],
+)
+def test_gemini_waits_as_long_as_a_rate_limit_asks(retry_delay, waited):
+    sleeps = []
+    outcomes = [rate_limited(retry_delay), gemini_response(Invoice(total=1.0))]
+    provider, _ = make_gemini(outcomes, sleeps)
+
+    provider.generate_structured("p", Invoice)
+
+    assert sleeps == [waited]
+
+
+@pytest.mark.parametrize(("code", "waited"), [(503, [5.0, 15.0]), (500, [0.5, 1.5])])
+def test_gemini_backs_off_longer_when_the_model_is_overloaded(code, waited):
+    sleeps = []
+    failures = [api_error(genai_errors.ServerError, code) for _ in range(3)]
+    provider, _ = make_gemini(failures, sleeps)
+
+    with pytest.raises(LLMProviderError):
+        provider.generate_structured("p", Invoice)
+
+    assert sleeps == waited
 
 
 def test_gemini_does_not_retry_non_transient_failure():

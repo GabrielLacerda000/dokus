@@ -3,6 +3,7 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
+import httpx2
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
@@ -12,12 +13,41 @@ from app.ai.providers.llm import LLMProviderError, LLMResult, TokenUsage
 
 MAX_RETRIES = 2
 BACKOFF_SECONDS = (0.5, 1.5)
+# A 503 means the model is overloaded, which takes seconds to clear.
+OVERLOAD_BACKOFF_SECONDS = (5.0, 15.0)
+MAX_RATE_LIMIT_WAIT_SECONDS = 60.0
+
+# google-genai uses httpx2, whose exceptions are not subclasses of the httpx ones.
+NETWORK_ERRORS = tuple(
+    getattr(library, name)
+    for library in (httpx, httpx2)
+    for name in ("TimeoutException", "NetworkError", "RemoteProtocolError")
+)
 
 
 def _is_transient(exc: Exception) -> bool:
-    if isinstance(exc, genai_errors.ServerError | httpx.TimeoutException):
+    if isinstance(exc, (genai_errors.ServerError, *NETWORK_ERRORS)):
         return True
     return isinstance(exc, genai_errors.ClientError) and exc.code == 429
+
+
+def _requested_delay(exc: Exception) -> float:
+    """Seconds a rate limit asks the caller to wait (google.rpc.RetryInfo), else 0."""
+    if not (isinstance(exc, genai_errors.ClientError) and exc.code == 429):
+        return 0.0
+    try:
+        for detail in exc.details["error"]["details"]:
+            if detail["@type"].endswith("google.rpc.RetryInfo"):
+                return float(detail["retryDelay"].removesuffix("s"))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        pass
+    return 0.0
+
+
+def _backoff(exc: Exception, attempt: int) -> float:
+    if isinstance(exc, genai_errors.ServerError) and exc.code == 503:
+        return OVERLOAD_BACKOFF_SECONDS[attempt]
+    return BACKOFF_SECONDS[attempt]
 
 
 class GeminiProvider:
@@ -76,5 +106,6 @@ class GeminiProvider:
                     raise LLMProviderError(
                         f"Gemini request failed after {MAX_RETRIES + 1} attempts: {exc}"
                     ) from exc
-                self._sleep(BACKOFF_SECONDS[attempt])
+                asked = min(_requested_delay(exc), MAX_RATE_LIMIT_WAIT_SECONDS)
+                self._sleep(max(_backoff(exc, attempt), asked))
         raise AssertionError("unreachable")

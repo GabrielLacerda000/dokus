@@ -5,10 +5,28 @@ purpose: an LLM-produced "2024-13-45" must surface as an Issue during validation
 of failing schema parsing.
 """
 
+import re
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, BeforeValidator
+
+# "1.234,56", "1234,5" or "15.000": comma for cents, dots every three digits.
+_BRAZILIAN_AMOUNT = re.compile(r"-?(\d{1,3}(\.\d{3})+(,\d{1,2})?|\d+,\d{1,2})")
+
+
+def _plain_amount(value: Any) -> Any:
+    """Rewrite a Brazilian-formatted amount; anything else is left for Decimal to judge."""
+    if not isinstance(value, str):
+        return value
+    text = "".join(value.replace("R$", "").split())
+    if _BRAZILIAN_AMOUNT.fullmatch(text):
+        return text.replace(".", "").replace(",", ".")
+    return text
+
+
+# The model and reviewers may write amounts as they appear in the Document.
+Money = Annotated[Decimal, BeforeValidator(_plain_amount)]
 
 
 class Evidence(BaseModel):
@@ -29,13 +47,13 @@ class Issue(BaseModel):
 
 class LineItem(BaseModel):
     description: str | None = None
-    amount: Decimal | None = None
+    amount: Money | None = None
 
 
 class ContractData(BaseModel):
     parties: list[str] = []
     subject: str | None = None
-    total_amount: Decimal | None = None
+    total_amount: Money | None = None
     start_date: str | None = None
     end_date: str | None = None
     duration: str | None = None
@@ -45,7 +63,7 @@ class InvoiceData(BaseModel):
     issuer: str | None = None
     recipient: str | None = None
     issuer_tax_id: str | None = None
-    total_amount: Decimal | None = None
+    total_amount: Money | None = None
     issue_date: str | None = None
     items: list[LineItem] = []
 
@@ -53,6 +71,6 @@ class InvoiceData(BaseModel):
 class CommercialProposalData(BaseModel):
     company: str | None = None
     services: list[LineItem] = []
-    total_price: Decimal | None = None
+    total_price: Money | None = None
     document_date: str | None = None
     expiration_date: str | None = None

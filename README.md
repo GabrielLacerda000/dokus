@@ -175,7 +175,7 @@ STORAGE_DIR=storage
 MAX_UPLOAD_BYTES=10485760
 LLM_PROVIDER=gemini
 LLM_API_KEY=your-gemini-api-key
-LLM_MODEL=gemini-2.5-flash
+LLM_MODEL=gemini-3.5-flash-lite
 ```
 
 An empty `DATABASE_SCHEMA` is the same as unset. A `postgresql://` URL is converted to the `postgresql+psycopg://` driver automatically. `.env` is git-ignored; never commit it.
@@ -213,7 +213,7 @@ These come from `Settings` in `backend/app/core/config.py`. Names are case-insen
 | `DATABASE_URL` | none (required to start the API) | PostgreSQL URL. `postgresql://` is rewritten to `postgresql+psycopg://`. |
 | `LLM_PROVIDER` | `gemini` | LLM provider. Only `gemini` is implemented. |
 | `LLM_API_KEY` | none | Provider API key. Required by the `gemini` provider when an Execution runs. |
-| `LLM_MODEL` | `gemini-2.5-flash` | Model name. |
+| `LLM_MODEL` | `gemini-3.5-flash-lite` | Model name. |
 | `LOG_LEVEL` | `INFO` | Log level for the JSON logs on stdout. |
 | `STORAGE_DIR` | `storage` | Directory for uploaded files (`<STORAGE_DIR>/uploads/`), a relative path is resolved against `backend/`. |
 | `MAX_UPLOAD_BYTES` | `10485760` (10 MB) | Maximum accepted upload size. |
