@@ -5,7 +5,12 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.deps import get_execution_service, get_scheduler
 from app.api.scheduling import WorkflowScheduler
-from app.api.schemas import ExecutionRead, ExecutionResult, ReviewRequest
+from app.api.schemas import (
+    ExecutionRead,
+    ExecutionResult,
+    ReviewRead,
+    ReviewRequest,
+)
 from app.domain.executions.schemas import ExecutionStatus
 from app.services.executions import (
     ExecutionNotFoundError,
@@ -38,6 +43,25 @@ async def get_execution_result(execution_id: uuid.UUID, service: Service) -> Exe
     return ExecutionResult.from_execution(execution, await service.document_type(execution))
 
 
+@router.get("/{execution_id}/review")
+async def get_review(execution_id: uuid.UUID, service: Service) -> ReviewRead:
+    try:
+        execution, state = await service.pending_review(execution_id)
+    except ExecutionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Execution not found") from exc
+    except NotAwaitingReviewError as exc:
+        raise HTTPException(status_code=409, detail="Execution is not awaiting review") from exc
+    return ReviewRead(
+        execution_id=execution.id,
+        document_id=execution.document_id,
+        document_type=state["document_type"],
+        fields=state["extracted_data"] or {},
+        evidence=state["evidence"],
+        issues=state["validation_errors"],
+        pages=state["document_pages"],
+    )
+
+
 @router.post("/{execution_id}/review", status_code=202)
 async def submit_review(
     execution_id: uuid.UUID,
@@ -46,7 +70,9 @@ async def submit_review(
     scheduler: Scheduler,
 ) -> ExecutionRead:
     try:
-        decision = await service.submit_review(execution_id, body.decision, body.corrections)
+        decision = await service.submit_review(
+            execution_id, body.decision, body.corrections, body.reason
+        )
     except ExecutionNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Execution not found") from exc
     except NotAwaitingReviewError as exc:

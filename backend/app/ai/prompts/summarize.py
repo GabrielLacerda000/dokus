@@ -4,7 +4,8 @@ from typing import Any
 SYSTEM = (
     "You write a short summary (2-3 sentences) of a document from its already validated "
     "structured data. Do not invent facts that are not in the data. "
-    "Always write in Brazilian Portuguese."
+    "Always write in Brazilian Portuguese, with amounts as R$ 1.234,56 "
+    "and dates as dd/mm/aaaa."
 )
 
 

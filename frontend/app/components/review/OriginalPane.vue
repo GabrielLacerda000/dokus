@@ -1,16 +1,8 @@
 <script setup lang="ts">
-const props = defineProps<{ lines: string[], extension: string, target?: number | null }>()
+import type { Line } from '~/logic/original'
 
-// `[[field:quote]]` becomes a highlight; split() alternates text, key, quote.
-const parsed = computed(() => props.lines.map((line) => {
-  const parts = line.split(/\[\[(\w+):([^\]]*)\]\]/)
-  const segments: { text: string, marked: boolean }[] = []
-  for (let i = 0; i < parts.length; i += 3) {
-    if (parts[i]) segments.push({ text: parts[i]!, marked: false })
-    if (i + 1 < parts.length) segments.push({ text: parts[i + 2]!, marked: true })
-  }
-  return { segments, blank: !line, heading: /^(CLÁUSULA|CONTRATO|ELÉTRICA)/.test(line) }
-}))
+const props = defineProps<{ lines: Line[], extension: string, target?: number | null }>()
+const paged = computed(() => (props.lines.at(-1)?.page ?? 1) > 1)
 
 const list = useTemplateRef('list')
 function scrollTo(line: number) {
@@ -25,8 +17,11 @@ defineExpose({ scrollTo })
     <template #aside><span class="t-caption muted mono">{{ extension.toUpperCase() }} · texto extraído · {{ lines.length }} linhas</span></template>
     <div class="orig-scroll" tabindex="0" aria-label="Texto original do documento">
       <ol ref="list" class="orig-lines">
-        <li v-for="(line, n) in parsed" :key="n" :class="{ 'is-blank': line.blank, 'is-heading': line.heading, 'is-target': target === n + 1 }">
-          <span v-if="!line.blank"><template v-for="(s, i) in line.segments" :key="i"><mark v-if="s.marked">{{ s.text }}</mark><template v-else>{{ s.text }}</template></template></span>
+        <li v-for="(line, n) in lines" :key="n" :class="{ 'is-blank': !line.segments.length, 'is-target': target === n + 1 }">
+          <span v-if="line.segments.length">
+            <span v-if="paged && lines[n - 1]?.page !== line.page" class="t-label">página {{ line.page }} · </span>
+            <template v-for="(s, i) in line.segments" :key="i"><mark v-if="s.marked">{{ s.text }}</mark><template v-else>{{ s.text }}</template></template>
+          </span>
         </li>
       </ol>
     </div>

@@ -1,23 +1,14 @@
 <script setup lang="ts">
-import type { DocumentRecord, FieldDef } from '~~/shared/types/documents'
+import type { Evidence, FieldDef, FieldValue } from '~~/shared/types/documents'
 
-const props = defineProps<{ field: FieldDef, doc: DocumentRecord, showErrors?: boolean }>()
-const correction = computed(() => props.doc.corrections[props.field.key])
-const error = computed(() => props.showErrors ? props.doc.errors[props.field.key] : undefined)
+defineProps<{ field: FieldDef, value?: FieldValue, evidence: Evidence[], human: boolean }>()
 </script>
 
 <template>
-  <div class="xf" :class="correction ? 'xf--corrected' : error ? 'xf--error' : ''">
-    <span class="xf-label">{{ field.label }}<span v-if="correction" class="sr-only"> (corrigido por humano)</span></span>
-    <div><FieldValue :field="field" :value="doc.data[field.key]" /></div>
-    <div v-if="correction" class="xf-note">
-      <AppIcon name="pencil" />
-      <div class="od-stack" style="--od-gap: 2px">
-        <span>Corrigido por {{ correction.by }} em {{ formatDateTime(correction.at) }}</span>
-        <span>Extraído pela IA: <span class="xf-was">{{ correction.was }}</span></span>
-        <span><AppIcon name="lock" /> Protegido: reprocessar não sobrescreve este valor.</span>
-      </div>
-    </div>
-    <p v-else-if="error" class="xf-note"><AppIcon name="alertCircle" /><span>{{ error }}</span></p>
+  <div class="xf" :class="{ 'xf--corrected': human }">
+    <span class="xf-label">{{ field.label }}<span v-if="human" class="sr-only"> (informado por humano)</span></span>
+    <div><FieldValue :field="field" :value="value" /></div>
+    <p v-if="human" class="xf-note"><AppIcon name="pencil" /><span>Informado ou conferido por quem revisou.</span></p>
+    <p v-for="(e, n) in evidence" :key="n" class="xf-note"><AppIcon name="fileText" /><span>“{{ e.quote }}” · página {{ e.page }}</span></p>
   </div>
 </template>

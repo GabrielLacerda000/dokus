@@ -2,9 +2,9 @@ import uuid
 from datetime import datetime
 from typing import Any, Self
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
-from app.domain.executions.schemas import Decision
+from app.domain.executions.schemas import Decision, ExecutionStatus
 from app.models import Execution
 from app.repositories.documents import DocumentWithStatus
 
@@ -50,6 +50,7 @@ class ExecutionRead(BaseModel):
     document_type: str | None
     issues: list[IssueRead]
     error: str | None
+    rejection_reason: str | None
     created_at: datetime
     completed_at: datetime | None
 
@@ -57,6 +58,8 @@ class ExecutionRead(BaseModel):
     def from_execution(cls, execution: Execution, document_type: str | None) -> "ExecutionRead":
         report = execution.final_report or {}
         error = report.get("error")
+        review = execution.review_data or {}
+        rejected = execution.status == ExecutionStatus.REJECTED
         return cls(
             id=execution.id,
             document_id=execution.document_id,
@@ -64,6 +67,7 @@ class ExecutionRead(BaseModel):
             document_type=document_type,
             issues=execution.validation_errors or [],
             error=f"{error['type']}: {error['message']}" if error else None,
+            rejection_reason=review.get("reason") if rejected else None,
             created_at=execution.created_at,
             completed_at=execution.completed_at,
         )
@@ -102,14 +106,29 @@ class ExecutionResult(BaseModel):
         )
 
 
+class ReviewRead(BaseModel):
+    """What a reviewer needs to decide on an Execution awaiting Review."""
+
+    execution_id: uuid.UUID
+    document_id: uuid.UUID
+    document_type: str
+    fields: dict[str, Any]
+    evidence: list[EvidenceRead]
+    issues: list[IssueRead]
+    pages: list[str]  # the Document text, one entry per page
+
+
 class ReviewRequest(BaseModel):
     """A Decision on an Execution awaiting Review; never raw graph state."""
 
     decision: Decision
     corrections: dict[str, Any] | None = None
+    reason: str | None = Field(default=None, max_length=1000)  # why it was rejected
 
     @model_validator(mode="after")
     def reject_takes_no_corrections(self) -> Self:
         if self.decision == Decision.REJECT and self.corrections:
             raise ValueError("a reject decision accepts no corrections")
+        if self.decision == Decision.APPROVE and self.reason:
+            raise ValueError("an approve decision accepts no reason")
         return self

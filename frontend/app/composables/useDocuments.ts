@@ -1,5 +1,5 @@
 // The only door between the UI and its data.
-import type { DocumentRecord, ExtractedData } from '~~/shared/types/documents'
+import type { DocumentRecord } from '~~/shared/types/documents'
 import { createDokusApi } from '~/api/client'
 import type { ApiError } from '~/api/errors'
 import { systemClock } from '~/logic/clock'
@@ -35,14 +35,5 @@ export function useDocuments() {
   })
   const { refresh, poll } = list
 
-  // TODO(#28): POST /api/executions/{id}/review
-  function approve(_doc: DocumentRecord, _values: ExtractedData): { errors: Record<string, string>, changed: number } {
-    throw new Error('review is not wired to the API yet (#28)')
-  }
-
-  function reject(_doc: DocumentRecord, _reason: string): void {
-    throw new Error('review is not wired to the API yet (#28)')
-  }
-
-  return { documents, loaded, listError, awaitingReview, refresh, poll, approve, reject }
+  return { documents, loaded, listError, awaitingReview, refresh, poll }
 }

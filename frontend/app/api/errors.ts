@@ -1,8 +1,9 @@
 /**
  * `rejected`: the API refused the request. `not_found`: there is no such resource.
  * `unavailable`: the API could not be reached or broke. `busy`: it turned an upload away for now.
+ * `conflict`: the Execution is no longer in the state the request needs.
  */
-export type ApiErrorKind = 'rejected' | 'not_found' | 'unavailable' | 'busy'
+export type ApiErrorKind = 'rejected' | 'not_found' | 'unavailable' | 'busy' | 'conflict'
 
 /** Carries the Portuguese message the screens show. */
 export class ApiError extends Error {
@@ -22,6 +23,9 @@ const REJECTIONS: [RegExp, string, string][] = [
 ]
 
 const notFound = () => new ApiError('not_found', 'Não encontrado', 'Este registro não existe.')
+
+export const conflict = (title = 'A execução mudou de estado', text = 'Ela já foi decidida ou ainda não chegou a este ponto.') =>
+  new ApiError('conflict', title, text)
 
 export const unavailable = () =>
   new ApiError('unavailable', 'Sem conexão com a API', 'Não foi possível falar com o servidor do Dokus. Confira se ele está no ar e tente de novo.')

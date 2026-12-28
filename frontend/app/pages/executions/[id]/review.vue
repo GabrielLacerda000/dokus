@@ -1,49 +1,47 @@
 <script setup lang="ts">
-const { doc, error: loadError, freshStatus, reload } = useExecution()
-watch(freshStatus, (status) => {
-  if (status && status !== 'awaiting_review') navigateTo(executionPath(doc.value!), { replace: true })
-})
+import { readOriginal } from '~/logic/original'
+
+const execution = useExecution()
+const { doc, error: loadError, reload } = execution
+const { data, error: detailError, load } = useDetail(execution, ['awaiting_review'], api.getReview)
 useHead({ title: () => `Revisão humana · ${doc.value?.filename ?? ''} — Dokus` })
 
-const { fields, editable, draft, errors, refused, sending, commit, submit, discard } = useReview(doc)
+const { fields, draft, errors, refused, sending, changed, approve, reject } = useReview(data, reload)
 const errorCount = computed(() => Object.keys(errors.value).length)
+const original = computed(() => readOriginal(data.value?.pages ?? [], data.value?.evidence ?? []))
+const retry = () => doc.value ? load() : reload()
 
 const tab = ref<'original' | 'fields'>('fields')
 const target = ref<number | null>(null)
-const original = useTemplateRef('original')
+const pane = useTemplateRef('pane')
 const form = useTemplateRef('form')
 const dialog = useTemplateRef('dialog')
-
-// Falls back to the extracted values when the document has no stored text.
-const lines = computed(() => doc.value?.sourceLines
-  ?? editable.value.map(f => `${f.label}: [[${f.key}:${doc.value?.data[f.key] ?? ''}]]`))
-const lineOf = computed(() => {
-  const map: Record<string, number> = {}
-  lines.value.forEach((l, i) => { for (const m of l.matchAll(/\[\[(\w+):/g)) map[m[1]!] = i + 1 })
-  return map
-})
 
 const isNarrow = () => window.matchMedia('(max-width: 960px)').matches
 
 async function gotoLine(line: number) {
   if (isNarrow()) tab.value = 'original'
   await nextTick()
-  original.value?.scrollTo(line)
+  pane.value?.scrollTo(line)
   target.value = line
   setTimeout(() => { target.value = null }, 2200)
 }
 
-async function approve() {
-  if (await submit()) return
+async function onApprove() {
+  if (await approve()) return
   if (isNarrow()) tab.value = 'fields'
   await nextTick()
   form.value?.focusRefusal()
 }
+
+async function onReject(reason: string) {
+  await reject(reason)
+  dialog.value?.close()
+}
 </script>
 
 <template>
-  <ExecutionFallback v-if="!doc" :error="loadError" @retry="reload" />
-  <ScreenPending v-else-if="!Object.keys(doc.data).length" :doc="doc" />
+  <ExecutionFallback v-if="!doc || !data || !draft" :error="loadError ?? detailError" @retry="retry" />
   <section v-else class="page" aria-labelledby="h-rev">
     <BackCrumb />
     <PageHeader eyebrow="Revisão humana · fluxo pausado" :title="doc.filename" title-id="h-rev" variant="doc">
@@ -53,13 +51,14 @@ async function approve() {
     <ReviewTabs v-model="tab" :error-count="errorCount" />
 
     <div class="review-split" :data-tab="tab">
-      <OriginalPane ref="original" :lines="lines" :extension="doc.extension" :target="target" />
+      <OriginalPane ref="pane" :lines="original.lines" :extension="doc.extension" :target="target" />
       <ReviewForm
-        ref="form" v-model:draft="draft" :doc="doc" :fields="fields" :errors="errors" :refused="refused" :line-of="lineOf" :sending="sending"
-        @commit="commit" @goto-line="gotoLine" @approve="approve" @reject="dialog?.open()"
+        ref="form" v-model:draft="draft" :document-type="data.documentType" :fields="fields" :extracted="data.fields"
+        :errors="errors" :refused="refused" :line-of="original.lineOf" :sending="sending" :changed="changed"
+        @goto-line="gotoLine" @approve="onApprove" @reject="dialog?.open()"
       />
     </div>
 
-    <RejectDialog ref="dialog" @confirm="discard" />
+    <RejectDialog ref="dialog" :sending="sending" @confirm="onReject" />
   </section>
 </template>

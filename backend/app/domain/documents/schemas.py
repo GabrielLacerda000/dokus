@@ -29,10 +29,16 @@ def _plain_amount(value: Any) -> Any:
 Money = Annotated[Decimal, BeforeValidator(_plain_amount)]
 
 
+def _top_level_field(value: Any) -> Any:
+    """``items.0.amount`` or ``items[0]`` is a quote for ``items``."""
+    return re.split(r"[.\[]", value)[0] if isinstance(value, str) else value
+
+
 class Evidence(BaseModel):
     """Literal quote from the Document backing one extracted field."""
 
-    field: str
+    # The model sometimes cites one entry of a list field.
+    field: Annotated[str, BeforeValidator(_top_level_field)]
     quote: str
     page: int  # 1-based
 

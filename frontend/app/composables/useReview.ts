@@ -1,64 +1,77 @@
-import type { DocumentRecord } from '~~/shared/types/documents'
-import { validate } from '~/mocks/validate'
+import type { DocumentRecord, ReviewData } from '~~/shared/types/documents'
+import type { Decision } from '~/api/client'
+import type { Toast } from '~/composables/useToasts'
+import { asApiError } from '~/logic/common'
+import { explainIssues } from '~/logic/explain'
+import { correctionsFrom, draftFrom, type Draft } from '~/logic/review'
 
-/** Corrections, validation messages and the decision for one paused execution. */
-export function useReview(doc: Ref<DocumentRecord | undefined>) {
-  const { approve, reject } = useDocuments()
+/** Corrections, Issues and the Decision for one paused Execution. */
+export function useReview(data: Ref<ReviewData | undefined>, reload: () => Promise<void>) {
+  const id = String(useRoute().params.id)
+  const { refresh } = useDocuments()
   const { toast } = useToasts()
+  const executions = useState<Record<string, DocumentRecord | undefined>>('executions')
 
-  const fields = computed(() => doc.value ? SCHEMAS[doc.value.documentType] : [])
-  const editable = computed(() => fields.value.filter(f => !isBlockField(f)))
-
+  const fields = computed(() => data.value ? SCHEMAS[data.value.documentType] : [])
   // Kept in shared state so typed corrections survive leaving the page.
-  const draft = useState<Record<string, string>>(`draft-${useRoute().params.id}`, () =>
-    Object.fromEntries(editable.value.map(f => [f.key, String(doc.value?.data[f.key] ?? '')])),
-  )
-  const errors = ref<Record<string, string>>({ ...doc.value?.errors })
+  const draft = useState<Draft | null>(`draft-${id}`, () => null)
+  watch(data, (next) => {
+    if (next) draft.value ??= draftFrom(SCHEMAS[next.documentType], next.fields)
+  }, { immediate: true })
+
+  const errors = computed(() => explainIssues(data.value?.issues ?? []))
   /** What the last approval attempt was refused for. */
   const refused = ref<Record<string, string>>({})
   const sending = ref(false)
 
-  const values = () => ({ ...doc.value!.data, ...draft.value })
+  const corrections = () => data.value && draft.value
+    ? correctionsFrom(fields.value, data.value.fields, draft.value, data.value.issues)
+    : undefined
+  const changed = computed(() => corrections() !== undefined)
 
-  /** Revalidates the field just left, plus the ones already showing an error. */
-  function commit(key: string) {
-    if (!doc.value) return
-    const found = validate(doc.value.documentType, values()).errors
-    const next: Record<string, string> = {}
-    for (const f of editable.value) {
-      if ((f.key === key || errors.value[f.key]) && found[f.key]) next[f.key] = found[f.key]!
+  /** Resolves to `false` when the Execution stays in Review. */
+  async function decide(decision: Decision, done: Omit<Toast, 'id'>) {
+    if (sending.value) return false
+    sending.value = true
+    try {
+      const outcome = await api.submitReview(id, decision)
+      if ('issues' in outcome) {
+        refused.value = explainIssues(outcome.issues)
+        return false
+      }
+      draft.value = null
+      // The cached Execution still says awaiting_review.
+      executions.value = { ...executions.value, [id]: undefined }
+      refresh()
+      toast(done)
+      await navigateTo(`/executions/${id}?follow=1`)
+      return true
     }
-    errors.value = next
+    catch (error) {
+      const { kind, title, text } = asApiError(error)
+      toast({ tone: 'danger', icon: 'alertCircle', title, text })
+      if (kind === 'conflict') await reload()
+      return false
+    }
+    finally {
+      sending.value = false
+    }
   }
 
-  /** Resolves to `false` when the corrections are refused. */
-  function submit() {
-    return new Promise<boolean>((resolve) => {
-      if (sending.value) return
-      sending.value = true
-      setTimeout(() => {
-        sending.value = false
-        const d = doc.value
-        if (!d) return
-        const result = approve(d, values())
-        refused.value = result.errors
-        if (Object.keys(result.errors).length) {
-          errors.value = { ...result.errors }
-          return resolve(false)
-        }
-        toast({ tone: 'success', icon: 'check', title: `Aprovado com ${result.changed} ${result.changed === 1 ? 'correção' : 'correções'}`, text: 'Os campos corrigidos ficam protegidos.' })
-        navigateTo(executionPath(d))
-        resolve(true)
-      }, 900)
-    })
+  function approve() {
+    refused.value = {}
+    const values = corrections()
+    const count = Object.keys(values ?? {}).length
+    return decide(
+      { decision: 'approve', corrections: values },
+      { tone: 'success', icon: 'check', title: values ? `Aprovado com ${count} ${count === 1 ? 'campo conferido' : 'campos conferidos'}` : 'Aprovado sem alterações', text: 'O processamento foi retomado.' },
+    )
   }
 
-  function discard(reason: string) {
-    const d = doc.value!
-    reject(d, reason)
-    toast({ tone: 'neutral', icon: 'ban', title: 'Documento rejeitado', text: 'A decisão e o motivo foram registrados.' })
-    navigateTo(executionPath(d))
-  }
+  const reject = (reason: string) => decide(
+    { decision: 'reject', reason },
+    { tone: 'neutral', icon: 'ban', title: 'Documento rejeitado', text: 'A decisão e o motivo foram registrados.' },
+  )
 
-  return { fields, editable, draft, errors, refused, sending, commit, submit, discard }
+  return { fields, draft, errors, refused, sending, changed, approve, reject }
 }

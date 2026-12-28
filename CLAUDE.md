@@ -21,7 +21,7 @@ uv run alembic upgrade head      # apply migrations (once alembic/ is initialize
 uv run uvicorn app.main:app --reload --loop app.loop:selector_loop_factory         # serve the API
 ```
 
-The backend is an unpackaged app in `backend/app/`, run with `uvicorn app.main:app` (`[tool.uv] package = false`). The frontend in `frontend/` (Nuxt 4 + TypeScript, `ssr: false`, standard Nuxt directory structure, Tailwind CSS 4) has all the screens. Upload, the document list and Execution status use the REST API through `app/api/`; the logic behind them (list refresh and notices, Execution polling, upload checks) is in `app/logic/`, with composables and the plugin as thin adapters. Both are plain TypeScript with no Nuxt imports, tested with Vitest in `frontend/tests/`; the result, review and record screens are not wired yet (#27–#29) and `app/mocks/validate.ts` is left over until #30. Run everything from `frontend/`; in development `/api` is proxied to the backend on port 8000.
+The backend is an unpackaged app in `backend/app/`, run with `uvicorn app.main:app` (`[tool.uv] package = false`). The frontend in `frontend/` (Nuxt 4 + TypeScript, `ssr: false`, standard Nuxt directory structure, Tailwind CSS 4) has all the screens. They all use the REST API through `app/api/`; the logic behind them (list refresh and notices, Execution polling, upload checks, Review corrections, Portuguese explanations) is in `app/logic/`, with composables and the plugin as thin adapters. Both are plain TypeScript with no Nuxt imports, tested with Vitest in `frontend/tests/`. Run everything from `frontend/`; in development `/api` is proxied to the backend on port 8000.
 
 ```bash
 pnpm install
@@ -59,7 +59,7 @@ The frontend talks only to the REST API. It never sees LangGraph state or the LL
 - Human corrections must never be overwritten by a later LLM extraction. The review endpoint validates the submitted corrections before resuming the graph. The frontend never submits raw graph state.
 - LangChain is only for integrations that earn their place. LangGraph does not require it.
 
-**API**: `POST /api/documents` (returns 202 and schedules the workflow, except that a repeated `Idempotency-Key` header returns the Document already created and schedules nothing), `GET /api/documents[/{id}]`, `GET /api/executions/{id}[/result]`, `POST /api/executions/{id}/review`, `GET /api/health`. The frontend polls the execution endpoint.
+**API**: `POST /api/documents` (returns 202 and schedules the workflow, except that a repeated `Idempotency-Key` header returns the Document already created and schedules nothing), `GET /api/documents[/{id}]`, `POST /api/documents/{id}/executions` (reprocess), `GET /api/executions/{id}[/result|/review]`, `POST /api/executions/{id}/review`, `GET /api/health`. The frontend polls the execution endpoint.
 
 **Async processing** uses FastAPI `BackgroundTasks`. This is not a durable queue: an unfinished task is lost if the process dies, and the checkpointer does not reschedule it. The PRD asks for this limitation to be documented and not "fixed" silently.
 
