@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { DocumentRecord } from '~~/shared/types/documents'
 
-defineProps<{ doc: DocumentRecord }>()
+const props = defineProps<{ doc: DocumentRecord }>()
+const flagged = computed(() => new Set(Object.keys(props.doc.errors).map(field => field.split('.')[0])).size)
 </script>
 
 <template>
@@ -11,7 +12,7 @@ defineProps<{ doc: DocumentRecord }>()
     </AppBanner>
     <template v-else-if="doc.status === 'awaiting_review'">
       <AppBanner tone="warning" icon="user" title="Fluxo pausado: precisa de revisão">
-        <p class="banner-text">A validação falhou na extração e na nova tentativa. Confira {{ Object.keys(doc.errors).length }} campos com o original e decida.</p>
+        <p class="banner-text">A validação falhou na extração e na nova tentativa. Confira {{ flagged }} {{ flagged === 1 ? 'campo' : 'campos' }} com o original e decida.</p>
       </AppBanner>
       <div class="aside-actions mt-4"><BaseButton :to="executionPath(doc)" icon="split" block>Revisar agora</BaseButton></div>
     </template>

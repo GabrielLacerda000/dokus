@@ -1,9 +1,9 @@
 // The REST API, as the front end sees it. Plain TypeScript (no Nuxt imports), so it is testable.
 import type { ApiError } from './errors'
-import { readError, unavailable, unconfirmedUpload, uploadError } from './errors'
+import { conflict, readError, unavailable, unconfirmedUpload, uploadError } from './errors'
 import { stepsFor } from './pipeline'
 import { createUploadKeys } from './uploadKeys'
-import type { DocumentRecord, DocumentType, ExecutionStatus } from '../../shared/types/documents'
+import type { DocumentRecord, DocumentType, Evidence, ExecutionResult, ExecutionStatus, ExtractedData, Issue, ReviewData } from '../../shared/types/documents'
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
@@ -27,9 +27,37 @@ interface ExecutionRead {
   document_id: string
   status: ExecutionStatus
   document_type: DocumentType | null
-  issues: { field: string, reason: string }[]
+  issues: Issue[]
+  error: string | null
+  rejection_reason: string | null
   completed_at: string | null
 }
+
+/** `GET /api/executions/{id}/result` */
+interface ResultRead {
+  document_type: DocumentType | null
+  fields: ExtractedData | null
+  evidence: Evidence[]
+  issues: Issue[]
+  summary: string | null
+  human_provided_fields: string[]
+}
+
+/** `GET /api/executions/{id}/review` */
+interface ReviewDataRead {
+  document_type: DocumentType
+  fields: ExtractedData
+  evidence: Evidence[]
+  issues: Issue[]
+  pages: string[]
+}
+
+export type Decision =
+  | { decision: 'approve', corrections?: Record<string, unknown> }
+  | { decision: 'reject', reason: string }
+
+/** `issues` is what the Corrections were refused for; the Execution stays in Review. */
+export type ReviewOutcome = { issues: Issue[] } | { status: ExecutionStatus }
 
 const PAGE_SIZE = 200
 
@@ -79,6 +107,12 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
   }
 
   const uploadKeys = createUploadKeys()
+
+  const executionUrl = (id: string) => `/executions/${encodeURIComponent(id)}`
+
+  /** Reading something an Execution only has in one status: 409 means it is in another. */
+  const readDetail = <T>(path: string) =>
+    request<T>(path, status => status === 409 ? conflict() : readError([404, 422])(status))
 
   return {
     async uploadDocument(file: File): Promise<DocumentRecord> {
@@ -134,7 +168,59 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
         ...toRecord({ ...document, execution_id: id, status: execution.status, document_type: execution.document_type }),
         errors: Object.fromEntries(execution.issues.map(i => [i.field, i.reason])),
         finishedAt: execution.completed_at ? new Date(execution.completed_at) : undefined,
+        error: execution.error ?? undefined,
+        rejectionReason: execution.rejection_reason ?? undefined,
       }
+    },
+
+    async getResult(executionId: string): Promise<ExecutionResult> {
+      const read = await readDetail<ResultRead>(`${executionUrl(executionId)}/result`)
+      return {
+        documentType: read.document_type ?? 'unknown',
+        fields: read.fields ?? {},
+        evidence: read.evidence,
+        issues: read.issues,
+        summary: read.summary,
+        humanFields: read.human_provided_fields,
+        raw: read,
+      }
+    },
+
+    async getReview(executionId: string): Promise<ReviewData> {
+      const read = await readDetail<ReviewDataRead>(`${executionUrl(executionId)}/review`)
+      return { documentType: read.document_type, fields: read.fields, evidence: read.evidence, issues: read.issues, pages: read.pages }
+    },
+
+    async submitReview(executionId: string, decision: Decision): Promise<ReviewOutcome> {
+      let refused: Issue[] | undefined
+      try {
+        const read = await request<ExecutionRead>(`${executionUrl(executionId)}/review`, (status, detail) => {
+          refused = status === 422 ? (detail as { issues?: Issue[] } | undefined)?.issues : undefined
+          return status === 409 ? conflict() : readError([404])(status)
+        }, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(decision),
+          signal: AbortSignal.timeout(timeoutMs),
+        })
+        return { status: read.status }
+      }
+      catch (error) {
+        if (refused) return { issues: refused }
+        throw error
+      }
+    },
+
+    /** Starts a new Execution of the Document and returns its id. */
+    async reprocess(documentId: string): Promise<string> {
+      const read = await request<{ id: string }>(
+        `/documents/${encodeURIComponent(documentId)}/executions`,
+        status => status === 409
+          ? conflict('Já há uma execução em andamento', 'Este documento ainda está sendo processado ou aguarda revisão. Termine essa execução antes de reprocessar.')
+          : readError([404])(status),
+        { method: 'POST', signal: AbortSignal.timeout(timeoutMs) },
+      )
+      return read.id
     },
   }
 }
@@ -149,10 +235,7 @@ function toRecord(read: DocumentRead): DocumentRecord {
     documentType: read.document_type ?? 'unknown',
     classified: read.document_type !== null,
     status: read.status,
-    // Filled by the Result and Review screens' own requests (#27, #28).
-    data: {},
     errors: {},
-    corrections: {},
     steps: stepsFor(read.status),
   }
 }

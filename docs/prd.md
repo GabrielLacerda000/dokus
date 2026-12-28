@@ -572,7 +572,8 @@ Do not manually duplicate the entire graph state inside the application executio
 | GET | `/api/documents/{id}` | Retrieve document details |
 | GET | `/api/executions/{id}` | Retrieve execution details |
 | GET | `/api/executions/{id}/result` | Retrieve final result |
-| POST | `/api/executions/{id}/review` | Submit human corrections |
+| GET | `/api/executions/{id}/review` | Values, issues, evidence and text of an execution awaiting review |
+| POST | `/api/executions/{id}/review` | Submit human corrections, or a rejection with its reason |
 | GET | `/api/health` | Health check |
 
 ## 8.2. Upload Flow

@@ -1,5 +1,11 @@
 <script setup lang="ts">
-const { doc, error, lastPolledAt, reload } = useExecution()
+const { doc, error, lastPolledAt, freshStatus, reload } = useExecution()
+// After a Review the person waits here, and is taken on once the Execution ends.
+if (useRoute().query.follow) {
+  watch(freshStatus, (status) => {
+    if (status && !isInProgress(doc.value!) && status !== 'awaiting_review') navigateTo(executionPath(doc.value!), { replace: true })
+  })
+}
 useHead({ title: () => `Execução · ${doc.value?.filename ?? ''} — Dokus` })
 const pollSeconds = String(POLL_MS / 1000).replace('.', ',')
 </script>

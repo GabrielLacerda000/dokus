@@ -192,3 +192,42 @@ describe('following an Execution', () => {
     expect(requests.map(r => r.url)).toEqual(['/api/executions/e1', '/api/documents/d1', '/api/executions/e1', '/api/documents/d1'])
   })
 })
+
+describe('a Review', () => {
+  it('sends the Decision and reports the new status', async () => {
+    const { fetch, requests } = fakeFetch({ status: 202, body: executionRead({ status: 'running' }) })
+
+    const outcome = await createDokusApi(fetch).submitReview('e1', { decision: 'reject', reason: 'duplicado' })
+
+    expect(outcome).toEqual({ status: 'running' })
+    expect(requests[0]).toMatchObject({ url: '/api/executions/e1/review', init: { method: 'POST', body: '{"decision":"reject","reason":"duplicado"}' } })
+  })
+
+  it('returns the Issues that refused the Corrections', async () => {
+    const issues = [{ field: 'end_date', reason: 'end date must be after start date' }]
+    const { fetch } = fakeFetch({ status: 422, body: { detail: { issues } } })
+
+    await expect(createDokusApi(fetch).submitReview('e1', { decision: 'approve' })).resolves.toEqual({ issues })
+  })
+
+  it('reports a Decision taken elsewhere as a conflict', async () => {
+    const { fetch } = fakeFetch({ status: 409 })
+
+    await expect(createDokusApi(fetch).submitReview('e1', { decision: 'approve' })).rejects.toMatchObject({ kind: 'conflict' })
+  })
+})
+
+describe('reprocess', () => {
+  it('returns the new Execution', async () => {
+    const { fetch, requests } = fakeFetch({ status: 202, body: executionRead({ id: 'e2', status: 'pending' }) })
+
+    await expect(createDokusApi(fetch).reprocess('d1')).resolves.toBe('e2')
+    expect(requests[0]).toMatchObject({ url: '/api/documents/d1/executions', init: { method: 'POST' } })
+  })
+
+  it('says when the Document already has one in progress', async () => {
+    const { fetch } = fakeFetch({ status: 409 })
+
+    await expect(createDokusApi(fetch).reprocess('d1')).rejects.toMatchObject({ kind: 'conflict', title: 'Já há uma execução em andamento' })
+  })
+})

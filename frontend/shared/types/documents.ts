@@ -9,14 +9,15 @@ export interface Step {
 }
 
 export interface LineItem {
-  description: string
-  quantity: number
-  unitPrice: number
+  description: string | null
+  /** A decimal as the API writes it, e.g. "1500.00". */
+  amount: string | null
 }
 
-export type FieldValue = string | string[] | LineItem[]
+/** One extracted value as the API writes it: dates in ISO form, amounts as decimal strings. */
+export type FieldValue = string | string[] | LineItem[] | null
 export type ExtractedData = Record<string, FieldValue>
-export type FieldKind = 'text' | 'prose' | 'cnpj' | 'date' | 'money' | 'items' | 'list'
+export type FieldKind = 'text' | 'prose' | 'tax_id' | 'date' | 'money' | 'items' | 'list'
 
 export interface FieldDef {
   key: string
@@ -24,10 +25,35 @@ export interface FieldDef {
   kind: FieldKind
 }
 
-export interface Correction {
-  was: string
-  by: string
-  at: Date
+export interface Evidence {
+  field: string
+  quote: string
+  page: number
+}
+
+export interface Issue {
+  field: string
+  reason: string
+}
+
+export interface ExecutionResult {
+  documentType: DocumentType
+  fields: ExtractedData
+  evidence: Evidence[]
+  issues: Issue[]
+  summary: string | null
+  humanFields: string[]
+  /** The answer as the API sent it, for "copy as JSON". */
+  raw: unknown
+}
+
+export interface ReviewData {
+  documentType: DocumentType
+  fields: ExtractedData
+  evidence: Evidence[]
+  issues: Issue[]
+  /** Document text, one entry per page. */
+  pages: string[]
 }
 
 export interface DocumentRecord {
@@ -40,12 +66,10 @@ export interface DocumentRecord {
   documentType: DocumentType
   classified: boolean
   status: ExecutionStatus
-  data: ExtractedData
+  /** Field → reason, for the Issues of the Execution. */
   errors: Record<string, string>
-  corrections: Record<string, Correction>
   steps: Step[]
-  /** Original text; `[[field:quote]]` marks where a field was found. */
-  sourceLines?: string[]
-  rejection?: { reason: string, by: string, at: Date }
-  failure?: { step: string, code: string, message: string }
+  /** `type: message` of a failed Execution. */
+  error?: string
+  rejectionReason?: string
 }

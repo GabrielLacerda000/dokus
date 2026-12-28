@@ -175,7 +175,7 @@ STORAGE_DIR=storage
 MAX_UPLOAD_BYTES=10485760
 LLM_PROVIDER=gemini
 LLM_API_KEY=your-gemini-api-key
-LLM_MODEL=gemini-2.5-flash
+LLM_MODEL=gemini-3.5-flash-lite
 ```
 
 An empty `DATABASE_SCHEMA` is the same as unset. A `postgresql://` URL is converted to the `postgresql+psycopg://` driver automatically. `.env` is git-ignored; never commit it.
@@ -213,7 +213,7 @@ These come from `Settings` in `backend/app/core/config.py`. Names are case-insen
 | `DATABASE_URL` | none (required to start the API) | PostgreSQL URL. `postgresql://` is rewritten to `postgresql+psycopg://`. |
 | `LLM_PROVIDER` | `gemini` | LLM provider. Only `gemini` is implemented. |
 | `LLM_API_KEY` | none | Provider API key. Required by the `gemini` provider when an Execution runs. |
-| `LLM_MODEL` | `gemini-2.5-flash` | Model name. |
+| `LLM_MODEL` | `gemini-3.5-flash-lite` | Model name. |
 | `LOG_LEVEL` | `INFO` | Log level for the JSON logs on stdout. |
 | `STORAGE_DIR` | `storage` | Directory for uploaded files (`<STORAGE_DIR>/uploads/`), a relative path is resolved against `backend/`. |
 | `MAX_UPLOAD_BYTES` | `10485760` (10 MB) | Maximum accepted upload size. |
@@ -306,12 +306,13 @@ Poll this endpoint. `status` is one of `pending`, `running`, `awaiting_review`, 
     }
   ],
   "error": null,
+  "rejection_reason": null,
   "created_at": "2026-01-15T12:00:00.000000Z",
   "completed_at": null
 }
 ```
 
-When an Execution ends as `failed`, `error` carries `"<type>: <message>"`. The message is safe by construction: a provider error keeps its (length-limited) message, and any other exception is reduced to its type with a generic message, so document text and extracted values never reach the API or the logs (for example a provider error, or `interrupted: the process stopped before the execution finished` after a restart). `404` (`"Execution not found"`) for an unknown id. `GET /api/executions/{id}` shows Issues but not the full extraction; the extracted fields are returned by `/result` once the Execution completes.
+When an Execution ends as `failed`, `error` carries `"<type>: <message>"`. The message is safe by construction: a provider error keeps its (length-limited) message, and any other exception is reduced to its type with a generic message, so document text and extracted values never reach the API or the logs (for example a provider error, or `interrupted: the process stopped before the execution finished` after a restart). `404` (`"Execution not found"`) for an unknown id. `GET /api/executions/{id}` shows Issues but not the full extraction; the extracted fields are returned by `/review` while the Execution awaits Review and by `/result` once it completes. On a `rejected` Execution, `rejection_reason` carries the reviewer's reason, if one was sent.
 
 ### `GET /api/executions/{id}/result`
 
@@ -340,6 +341,10 @@ Available only when the Execution is `completed`.
 
 For an `unknown` document, `fields` is `null` and `evidence` is empty. Errors: `404` for an unknown id; `409` (`"Execution has no result yet"`) when the status is anything other than `completed`, including `rejected` and `failed`.
 
+### `GET /api/executions/{id}/review`
+
+What a reviewer needs while the Execution is `awaiting_review`: `document_type`, every extracted value in `fields`, `evidence`, `issues`, and `pages` (the Document text, one entry per page). Errors: `404` for an unknown id; `409` in any other status.
+
 ### `POST /api/executions/{id}/review`
 
 Submit a Decision for an Execution in `awaiting_review`. The body is never raw graph state.
@@ -353,6 +358,7 @@ Submit a Decision for an Execution in `awaiting_review`. The body is never raw g
 
 - `decision` is `approve` or `reject`.
 - `corrections` is an optional map of field name to value. It is accepted with `approve` only: a `reject` that carries corrections fails request validation with `422`.
+- `reason` is an optional text of up to 1000 characters saying why the Document was rejected. It is accepted with `reject` only.
 
 `202 Accepted` returns the Execution, now `running`, and the graph resumes in the background. Poll `GET /api/executions/{id}` until it becomes `completed` or `rejected`.
 

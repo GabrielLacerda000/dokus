@@ -38,33 +38,30 @@ export const STEP_STATE_LABELS: Record<StepState, string> = {
 /** Ids are UUIDs; the start is enough to tell rows apart. */
 export const shortId = (id: string) => id.slice(0, 8)
 
+// The fields of each category, with the names the API uses.
 export const SCHEMAS: Record<DocumentType, FieldDef[]> = {
   invoice: [
-    { key: 'supplier', label: 'Fornecedor', kind: 'text' },
-    { key: 'supplier_tax_id', label: 'CNPJ do fornecedor', kind: 'cnpj' },
-    { key: 'invoice_number', label: 'Número da nota', kind: 'text' },
+    { key: 'issuer', label: 'Emitente', kind: 'text' },
+    { key: 'recipient', label: 'Destinatário', kind: 'text' },
+    { key: 'issuer_tax_id', label: 'CNPJ/CPF do emitente', kind: 'tax_id' },
     { key: 'issue_date', label: 'Emissão', kind: 'date' },
-    { key: 'due_date', label: 'Vencimento', kind: 'date' },
     { key: 'total_amount', label: 'Valor total', kind: 'money' },
     { key: 'items', label: 'Itens', kind: 'items' },
   ],
   contract: [
-    { key: 'client', label: 'Contratante', kind: 'text' },
-    { key: 'client_tax_id', label: 'CNPJ da contratante', kind: 'cnpj' },
-    { key: 'contractor', label: 'Contratada', kind: 'text' },
-    { key: 'contractor_tax_id', label: 'CNPJ da contratada', kind: 'cnpj' },
+    { key: 'parties', label: 'Partes', kind: 'list' },
+    { key: 'subject', label: 'Objeto', kind: 'prose' },
     { key: 'start_date', label: 'Vigência — início', kind: 'date' },
     { key: 'end_date', label: 'Vigência — fim', kind: 'date' },
-    { key: 'monthly_amount', label: 'Valor mensal', kind: 'money' },
-    { key: 'clauses', label: 'Cláusulas-chave', kind: 'list' },
+    { key: 'duration', label: 'Duração', kind: 'text' },
+    { key: 'total_amount', label: 'Valor total', kind: 'money' },
   ],
   commercial_proposal: [
-    { key: 'customer', label: 'Cliente', kind: 'text' },
-    { key: 'issue_date', label: 'Data da proposta', kind: 'date' },
-    { key: 'scope', label: 'Escopo', kind: 'prose' },
-    { key: 'price', label: 'Preço', kind: 'money' },
+    { key: 'company', label: 'Empresa', kind: 'text' },
+    { key: 'document_date', label: 'Data da proposta', kind: 'date' },
     { key: 'expiration_date', label: 'Validade', kind: 'date' },
-    { key: 'payment_terms', label: 'Condições de pagamento', kind: 'text' },
+    { key: 'services', label: 'Serviços', kind: 'items' },
+    { key: 'total_price', label: 'Preço total', kind: 'money' },
   ],
   unknown: [],
 }

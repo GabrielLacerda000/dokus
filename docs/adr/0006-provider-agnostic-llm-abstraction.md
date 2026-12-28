@@ -12,7 +12,7 @@ Calling a vendor SDK from the nodes ties the workflow to one provider and makes 
 
 ## Decision
 
-Define a small `LLMProvider` protocol (`app/ai/providers/llm.py`) with one method, `generate_structured(prompt, schema, system=...)`, returning the parsed Pydantic object and token usage. The provider is selected by `LLM_PROVIDER`, `LLM_API_KEY` and `LLM_MODEL` through `build_llm_provider`. `GeminiProvider` (official `google-genai` SDK, JSON output with the Pydantic schema) is the only real implementation; it retries transient errors (HTTP 429, server errors, timeouts) up to two times with a short backoff and wraps failures in `LLMProviderError`. Tests use `FakeLLMProvider`, which replays canned responses. The provider is synchronous and called from nodes through `asyncio.to_thread`.
+Define a small `LLMProvider` protocol (`app/ai/providers/llm.py`) with one method, `generate_structured(prompt, schema, system=...)`, returning the parsed Pydantic object and token usage. The provider is selected by `LLM_PROVIDER`, `LLM_API_KEY` and `LLM_MODEL` through `build_llm_provider`. `GeminiProvider` (official `google-genai` SDK, JSON output with the Pydantic schema) is the only real implementation; it retries transient errors (HTTP 429, server errors, timeouts) up to two times (waits are described in [ADR 0007](0007-wait-out-llm-rate-limits.md)) and wraps failures in `LLMProviderError`. Tests use `FakeLLMProvider`, which replays canned responses. The provider is synchronous and called from nodes through `asyncio.to_thread`.
 
 ## Alternatives considered
 

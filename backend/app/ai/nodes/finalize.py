@@ -11,7 +11,7 @@ from app.domain.executions.schemas import ExecutionStatus
 
 logger = logging.getLogger("app.workflow")
 
-FALLBACK_SUMMARY = "Summary unavailable: the model could not be reached."
+FALLBACK_SUMMARY = "Resumo indisponível: não foi possível consultar o modelo."
 
 
 def make_finalize(provider: LLMProvider):

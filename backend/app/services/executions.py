@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.ai.graph import build_graph, initial_state, is_paused_for_review, load_state
 from app.ai.providers.factory import build_llm_provider
 from app.ai.providers.llm import LLMProvider, LLMProviderError
+from app.ai.state import DocumentState
 from app.core.config import Settings
 from app.core.logging import log_context_var
 from app.core.timing import elapsed_ms
@@ -80,11 +81,21 @@ class ExecutionService:
         document = await self._repository.get_document(execution.document_id)
         return document.document_type if document else None
 
+    async def pending_review(self, execution_id: uuid.UUID) -> tuple[Execution, DocumentState]:
+        """The Execution awaiting Review and the paused state its reviewer looks at."""
+        execution = await self._repository.get(execution_id)
+        if execution is None:
+            raise ExecutionNotFoundError
+        if execution.status != ExecutionStatus.AWAITING_REVIEW:
+            raise NotAwaitingReviewError
+        return execution, await load_state(self._checkpointer, execution.thread_id)
+
     async def submit_review(
         self,
         execution_id: uuid.UUID,
         decision: Decision,
         corrections: dict[str, Any] | None,
+        reason: str | None = None,
     ) -> dict[str, Any]:
         """Validate a Decision, claim the Execution atomically and return the resume value.
 
@@ -99,6 +110,8 @@ class ExecutionService:
         resume: dict[str, Any] = {"decision": Decision(decision).value}
         if decision == Decision.APPROVE:
             resume["corrections"] = corrections or {}
+        elif reason and reason.strip():
+            resume["reason"] = reason.strip()
         if corrections:
             state = await load_state(self._checkpointer, execution.thread_id)
             result = apply_corrections(

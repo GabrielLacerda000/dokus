@@ -7,8 +7,9 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_DOCUMENT_CHARS = 200_000
 MAX_CONCURRENT_EXECUTIONS = 4
-# Must cover several LLM calls, each retried up to 3 times at LLM_TIMEOUT_SECONDS (~3 min a call).
-EXECUTION_TIMEOUT_SECONDS = 900.0
+# Must cover 4 LLM calls, each tried 3 times at LLM_TIMEOUT_SECONDS with up to 60 s between tries
+# (~5 min a call). See docs/adr/0007.
+EXECUTION_TIMEOUT_SECONDS = 1200.0
 LLM_TIMEOUT_SECONDS = 60.0
 
 
@@ -32,7 +33,7 @@ class Settings(BaseSettings):
 
     llm_provider: str = "gemini"
     llm_api_key: SecretStr | None = None
-    llm_model: str = "gemini-2.5-flash"
+    llm_model: str = "gemini-3.5-flash-lite"
     # HTTP timeout for a single LLM request (bounds the worker thread it occupies).
     llm_timeout_seconds: float = LLM_TIMEOUT_SECONDS
 

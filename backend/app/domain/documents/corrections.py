@@ -72,7 +72,12 @@ def apply_corrections(
             )
         return CorrectionResult(data, list(evidence), {}, [], issues)
 
-    kept = [item for item in evidence if item.field not in corrections]
+    # A quote for a field the category does not have could never be corrected away.
+    kept = [
+        item
+        for item in evidence
+        if item.field not in corrections and item.field in model.model_fields
+    ]
     issues = validate_extraction(category, merged, kept, pages, human_fields=list(corrections))
     return CorrectionResult(
         data=merged,

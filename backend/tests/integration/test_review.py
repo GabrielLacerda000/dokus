@@ -1,6 +1,7 @@
 """Submitting a Decision on an Execution awaiting Review, driven through the HTTP API."""
 
 import asyncio
+import uuid
 
 import httpx
 import pytest
@@ -323,3 +324,59 @@ async def test_a_hung_llm_call_after_review_fails_the_execution(client, awaiting
     execution = await get_execution(client, execution_id)
     assert execution["status"] == "failed"
     assert "timed out" in execution["error"]
+
+
+async def test_review_data_carries_values_issues_evidence_and_text(client, awaiting):
+    execution_id, _ = awaiting
+
+    response = await client.get(f"/api/executions/{execution_id}/review")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["document_type"] == "invoice"
+    assert body["fields"]["issuer"] == "Loja X"
+    assert body["fields"]["issuer_tax_id"] == BAD_CNPJ
+    assert [issue["field"] for issue in body["issues"]] == ["issuer_tax_id"]
+    assert {"field": "issuer", "quote": "Emitente: Loja X", "page": 1} in body["evidence"]
+    assert body["pages"] == [INVOICE_TEXT]
+
+
+async def test_review_data_is_refused_once_decided(client, awaiting):
+    execution_id, _ = awaiting
+    await review(client, execution_id, decision="reject")
+
+    response = await client.get(f"/api/executions/{execution_id}/review")
+
+    assert response.status_code == 409
+
+
+async def test_review_data_of_an_unknown_execution_is_not_found(client):
+    response = await client.get(f"/api/executions/{uuid.uuid4()}/review")
+
+    assert response.status_code == 404
+
+
+async def test_a_rejection_reason_is_stored_and_returned(client, awaiting):
+    execution_id, _ = awaiting
+
+    await review(client, execution_id, decision="reject", reason="  Documento duplicado  ")
+
+    execution = await get_execution(client, execution_id)
+    assert execution["status"] == "rejected"
+    assert execution["rejection_reason"] == "Documento duplicado"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"decision": "approve", "reason": "no"},
+        {"decision": "reject", "reason": "x" * 1001},
+    ],
+)
+async def test_a_misplaced_or_oversized_reason_is_refused(client, awaiting, body):
+    execution_id, _ = awaiting
+
+    response = await review(client, execution_id, **body)
+
+    assert response.status_code == 422
+    assert (await get_execution(client, execution_id))["status"] == "awaiting_review"
