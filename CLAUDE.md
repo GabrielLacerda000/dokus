@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-The repo (Dokus, in `docs/prd.md`) is at the very beginning. The backend skeleton (`backend/app/`: health endpoint, request_id middleware, JSON access log) exists, and `frontend/` is a Nuxt skeleton. `docs/prd.md` is the source of truth for scope and design. Read it before building anything, and treat it as a plan rather than a description of existing code. `samples/` is empty and presumably holds test documents.
+The backend (`backend/`) and the front end (`frontend/`) are both implemented and connected through the REST API. `README.md` says how to run them together and lists the known limitations. `docs/prd.md` is the original specification: the source of truth for scope and design intent; where it differs from the code, check `docs/adr/` for the decision. `samples/` holds synthetic documents with their expected results, used by the manual evaluation (`uv run python -m app.evals`, real LLM).
 
 Dokus is a portfolio-scale document-intelligence app. A user uploads a PDF (selectable text) or TXT file. A LangGraph workflow classifies it as `contract`, `invoice`, `commercial_proposal` or `unknown`. It then extracts structured data, validates it deterministically, and pauses for human review when validation can't be resolved. OCR, scanned PDFs, DOCX and images are out of scope.
 
@@ -17,7 +17,7 @@ uv sync                          # install deps (including the dev group)
 uv run pytest                    # all tests
 uv run pytest path/to/test_x.py::test_name   # a single test
 uv run ruff check . && uv run ruff format .  # lint / format
-uv run alembic upgrade head      # apply migrations (once alembic/ is initialized)
+uv run alembic upgrade head      # apply migrations
 uv run uvicorn app.main:app --reload --loop app.loop:selector_loop_factory         # serve the API
 ```
 

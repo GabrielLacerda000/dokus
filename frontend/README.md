@@ -1,75 +1,13 @@
-# Nuxt Minimal Starter
+# Dokus front end
 
-Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
-
-## Setup
-
-Make sure to install dependencies:
+Nuxt 4 + TypeScript single-page app (`ssr: false`). It gets all its data from the REST API, so the backend has to be running: see [Installation](../README.md#installation) for the database, the API key and both processes.
 
 ```bash
-# npm
-npm install
-
-# pnpm
 pnpm install
-
-# yarn
-yarn install
-
-# bun
-bun install
-```
-
-## Development Server
-
-Start the development server on `http://localhost:3000`:
-
-```bash
-# npm
-npm run dev
-
-# pnpm
-pnpm dev
-
-# yarn
-yarn dev
-
-# bun
-bun run dev
-```
-
-## Production
-
-Build the application for production:
-
-```bash
-# npm
-npm run build
-
-# pnpm
+pnpm dev        # http://localhost:3000, proxies /api to http://localhost:8000
+pnpm test
+pnpm typecheck
 pnpm build
-
-# yarn
-yarn build
-
-# bun
-bun run build
 ```
 
-Locally preview production build:
-
-```bash
-# npm
-npm run preview
-
-# pnpm
-pnpm preview
-
-# yarn
-yarn preview
-
-# bun
-bun run preview
-```
-
-Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
+Read [DESIGN.md](../DESIGN.md) before creating or changing a screen.

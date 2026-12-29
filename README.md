@@ -1,8 +1,8 @@
 # Dokus
 
-A stateful document-intelligence backend built with Python, FastAPI and LangGraph. A user uploads a PDF (selectable text) or a TXT file. A workflow classifies it, extracts structured data with an LLM, validates that data with deterministic code, and pauses for a human Review when validation cannot be resolved.
+A stateful document-intelligence app built with Python, FastAPI, LangGraph and Nuxt. A user uploads a PDF (selectable text) or a TXT file. A workflow classifies it, extracts structured data with an LLM, validates that data with deterministic code, and pauses for a human Review when validation cannot be resolved.
 
-> **Status:** the backend is complete. There is no frontend yet (see [Future improvements](#future-improvements)); the API is the interface.
+> **Status:** a demonstration project. The REST API and the web front end are both working; the screens are in Brazilian Portuguese.
 
 ## Contents
 
@@ -39,6 +39,7 @@ Sample documents are Brazilian Portuguese; code, field names and documentation a
 - Asynchronous processing: `POST /api/documents` returns `202` and the client polls the Execution.
 - Uploads accept an optional `Idempotency-Key` header: a repeated key returns the Document already created and starts no new Execution. The front end reuses the key for the same file until the API accepts the file or refuses it (a `408` or `429` is neither); a page reload loses it.
 - Resume from the PostgreSQL checkpoint, so a run waiting for Review survives a restart.
+- Web front end: Document list, upload (with sample files), progress, result with Evidence, the Review screen next to the original text, rejection with a reason, and reprocessing.
 - Structured JSON logs with request and Execution ids, token usage per Execution, and a manual evaluation harness with synthetic samples.
 
 ## Architecture
@@ -55,6 +56,8 @@ The backend lives in `backend/app/`. The layers are strict:
 | `evals/` | The manual evaluation harness (`python -m app.evals`). |
 
 `domain/` imports nothing from the other layers.
+
+The front end lives in `frontend/` (Nuxt 4, client-side only). `app/api/` is its only data access, `app/logic/` holds the plain TypeScript behind the screens (tested with Vitest), and composables connect the two to the pages.
 
 ### Request flow
 
@@ -93,7 +96,7 @@ sequenceDiagram
     C->>A: GET /api/executions/{id}/result
 ```
 
-The frontend (when it exists) talks only to the REST API. It never sees LangGraph state or the LLM. A Document has no status column of its own: it reports the status of its latest Execution. The checkpointer thread id is the Execution id.
+The front end talks only to the REST API. It never sees LangGraph state or the LLM. A Document has no status column of its own: it reports the status of its latest Execution. The checkpointer thread id is the Execution id.
 
 ## Workflow diagram
 
@@ -134,6 +137,7 @@ flowchart TD
 | Data | PostgreSQL, SQLAlchemy 2 (async), Alembic, `psycopg` v3 |
 | Contracts | Pydantic v2, `pydantic-settings` |
 | Documents | `pypdf` (selectable text only) |
+| Front end | Nuxt 4, Vue 3, TypeScript, Tailwind CSS 4, Vitest |
 | Tooling | Python 3.12+, `uv`, pytest, pytest-asyncio, httpx, ruff, `fpdf2` (sample PDFs) |
 
 ## Installation
@@ -142,7 +146,10 @@ flowchart TD
 
 - Python 3.12 or newer and [uv](https://docs.astral.sh/uv/)
 - A local PostgreSQL server
+- Node.js 24 and [pnpm](https://pnpm.io/) for the front end (the versions CI uses: Node 24, pnpm 12)
 - A Gemini API key (only needed to process documents with the real provider; tests do not need one)
+
+The app is two processes: the API in `backend/` and the front end in `frontend/`. Steps 1 to 5 set up and start the API, step 6 starts the front end.
 
 ### 1. Install dependencies
 
@@ -204,6 +211,18 @@ curl -F "file=@../samples/fatura_servicos_ti.pdf" http://127.0.0.1:8000/api/docu
 
 On Windows, `psycopg` async mode does not work with the default event loop, which is what the `--loop` flag replaces. Without the flag (and without `--reload`), the app refuses to start and prints the command to use.
 
+### 6. Run the front end
+
+Keep the API running and, in a second terminal:
+
+```bash
+cd frontend
+pnpm install
+pnpm dev
+```
+
+Open `http://localhost:3000`. The development server proxies `/api` to the API at `http://localhost:8000` (`nitro.devProxy` in `nuxt.config.ts`), so no CORS or front-end environment variable is needed. That proxy exists only in development: `pnpm build` produces the client application, and serving it anywhere else requires something that forwards `/api` to the API.
+
 ## Environment variables
 
 These come from `Settings` in `backend/app/core/config.py`. Names are case-insensitive; a real environment variable overrides `.env`.
@@ -217,6 +236,10 @@ These come from `Settings` in `backend/app/core/config.py`. Names are case-insen
 | `LOG_LEVEL` | `INFO` | Log level for the JSON logs on stdout. |
 | `STORAGE_DIR` | `storage` | Directory for uploaded files (`<STORAGE_DIR>/uploads/`), a relative path is resolved against `backend/`. |
 | `MAX_UPLOAD_BYTES` | `10485760` (10 MB) | Maximum accepted upload size. |
+| `MAX_DOCUMENT_CHARS` | `200000` | Maximum text length of a Document; longer ones are refused with `413`. |
+| `MAX_CONCURRENT_EXECUTIONS` | `4` | Workflow runs in flight at once in this process; the rest wait. |
+| `EXECUTION_TIMEOUT_SECONDS` | `1200` | Wall-clock limit for one run or resume; beyond it the Execution fails. |
+| `LLM_TIMEOUT_SECONDS` | `60` | HTTP timeout of a single LLM request. |
 | `DATABASE_SCHEMA` | none | Optional PostgreSQL schema pinned through `search_path`. Used by the integration tests to isolate runs; leave unset otherwise. |
 
 A missing `DATABASE_URL` stops the app at startup. A missing `LLM_API_KEY` or an unknown `LLM_PROVIDER` is not checked at startup: the Execution that needs the provider ends as `failed` with the error.
@@ -262,7 +285,7 @@ Rejected uploads, all with `{"detail": "<message>"}`:
 
 | Status | Case |
 |---|---|
-| `413` | The file is larger than `MAX_UPLOAD_BYTES` (10 MB by default). |
+| `413` | The file is larger than `MAX_UPLOAD_BYTES` (10 MB by default), or its text is longer than `MAX_DOCUMENT_CHARS`. |
 | `422` | Not a PDF or text file by content, the PDF cannot be read, the PDF has no extractable text (scanned), or the text file is empty. |
 
 ### `GET /api/documents` and `GET /api/documents/{id}`
@@ -286,7 +309,7 @@ An out-of-range `limit` or a malformed `cursor` returns `422`.
 
 Starts a new Execution of an existing Document, using the stored file, with no body. Use it after a `failed` Execution or to run the workflow again. Earlier Executions are kept, and the Document then reports the status of this new one.
 
-`202 Accepted` returns the new Execution (`status` is `pending`; poll `GET /api/executions/{id}`). `404` (`"Document not found"`) for an unknown id.
+`202 Accepted` returns the new Execution (`status` is `pending`; poll `GET /api/executions/{id}`). `404` (`"Document not found"`) for an unknown id; `409` while the Document already has an Execution in progress.
 
 ### `GET /api/executions/{id}`
 
@@ -395,13 +418,21 @@ An `approve` with no corrections accepts the extraction as it stands, Issues inc
 
 ## Testing and evaluation
 
-All commands run from `backend/`.
+Backend commands run from `backend/`.
 
 ```bash
 uv run pytest                          # everything; integration tests skip without DATABASE_URL
 uv run pytest -m "not integration"     # unit tests only
 uv run pytest -m integration           # integration tests only
 uv run ruff check . && uv run ruff format .
+```
+
+The front end is checked from `frontend/`:
+
+```bash
+pnpm test        # Vitest
+pnpm typecheck
+pnpm build
 ```
 
 ### Unit tests
@@ -438,25 +469,25 @@ Short records of the choices that are hard to reverse or surprising:
 | [0004](docs/adr/0004-human-in-the-loop-for-inconsistent-data.md) | Human-in-the-loop for data that validation cannot resolve |
 | [0005](docs/adr/0005-separate-domain-logic-from-ai-infrastructure.md) | Separation between domain logic and AI infrastructure |
 | [0006](docs/adr/0006-provider-agnostic-llm-abstraction.md) | Provider-agnostic LLM abstraction, Gemini first |
+| [0007](docs/adr/0007-wait-out-llm-rate-limits.md) | Wait out LLM rate limits and overload inside the provider |
 
 ## Limitations
 
 - **Background execution is in-process and not durable.** Processing uses FastAPI `BackgroundTasks`, which is not a job queue. If the process stops, an unfinished run is lost. The LangGraph checkpointer preserves graph state, but it does not reschedule the task: nothing restarts the run by itself.
 - **Interrupted Executions are marked failed, not rescheduled.** On startup, every Execution left `pending` or `running` is marked `failed` with the error type `interrupted`, so stored state stays honest. They are not retried; call `POST /api/documents/{id}/executions` to run a new Execution of the same Document. Executions in `awaiting_review` are left alone, because they are paused on purpose and can still be reviewed after a restart. A resume that was claimed but not finished when the process died is also marked `failed`.
 - **Scanned PDFs and OCR are out of scope.** Only PDFs with selectable text and TXT files are accepted; a scanned PDF is rejected with `422`. DOCX and images are not supported either.
-- **Gemini free-tier rate limits.** The provider retries transient errors (429, server errors, timeouts) twice with a short backoff. Beyond that the Execution ends as `failed`, and the manual evaluation may stop partway through its samples.
+- **Gemini free-tier rate limits.** The provider retries transient errors (429, server errors, timeouts) twice, waiting as long as a `429` asks (up to 60 s) and longer on a `503` ([ADR 0007](docs/adr/0007-wait-out-llm-rate-limits.md)). Beyond that the Execution ends as `failed`, and the manual evaluation may stop partway through its samples.
 - Only the `gemini` provider exists; a wrong `LLM_PROVIDER` or missing key shows up when an Execution runs, not at startup.
 - Uploaded files are kept on local disk and are never deleted by the app.
 - The validators encode Brazilian rules (CNPJ/CPF) and a fixed set of fields per category.
-- No authentication, no multi-user separation, and no frontend.
+- No authentication and no multi-user separation.
+- The front end has a development setup only; there is no production deployment.
 
 ## Future improvements
 
 - A durable job queue and a dedicated worker, so unfinished runs survive restarts and can be rescheduled.
 - Docker Compose for the API and PostgreSQL.
 - More LLM providers behind `LLMProvider`.
-- A Nuxt 4 + TypeScript frontend: dashboard, upload, results with Evidence, and the review screen.
-- Showing the full extraction to the reviewer while an Execution is `awaiting_review`.
 - Server-side validation of `LLM_PROVIDER` and `LLM_API_KEY` at startup.
 
 ## Technical questions this project can answer
