@@ -24,7 +24,20 @@ Domain terms (Document, Execution, Extraction, Evidence, Issue, Review, Decision
 
 ## Overview
 
-Reading contracts, invoices and proposals by hand is slow, and trusting an LLM blindly is risky. Dokus uses the LLM only where it is useful (classifying, extracting, summarising) and puts deterministic checks around it: CNPJ/CPF check digits, date order, totals that must add up, and a check that every populated field has a quote that really appears on the cited page. When a result still has Issues after one retry, the Execution stops and waits for a person to approve (optionally with Corrections) or reject.
+Reading contracts, invoices and proposals by hand is slow, and trusting an LLM blindly is risky. Dokus uses the LLM only where it is useful (classifying, extracting, summarising) and puts deterministic checks around it: CNPJ/CPF check digits (including alphanumeric CNPJs), date order, totals that must add up, and a check that every populated field has a quote that really appears on the cited page. When a result still has Issues after one retry, the Execution stops and waits for a person to approve (optionally with Corrections) or reject.
+
+**What it does**
+
+1. Receives a PDF or TXT file.
+2. Says what it is: contract, invoice, commercial proposal or unknown.
+3. Extracts the fields of that category, each with a quote from the document.
+4. Checks the data with code.
+5. Asks a person to decide when the data cannot be trusted.
+6. Returns the structured data and a short summary.
+
+**What it is for:** instead of typing every document by hand, a person reviews only the exceptions, for example an invoice whose CNPJ is wrong or whose total does not match its items.
+
+To run it, see [Installation](#installation): PostgreSQL, the API in `backend/` and the front end in `frontend/`.
 
 Sample documents are Brazilian Portuguese; code, field names and documentation are English.
 
@@ -118,6 +131,26 @@ flowchart TD
     finalize --> END([END: completed])
 ```
 
+### Nodes
+
+A node is one step: it reads the state and returns only what changed. [`graph.py`](backend/app/ai/graph.py) only wires the steps together; each one lives in [`backend/app/ai/nodes/`](backend/app/ai/nodes/).
+
+| Node | Uses the LLM | What it does |
+|---|---|---|
+| `classify_document` | Yes | Decides the document category |
+| `extract_information` | Yes | Extracts the fields and the Evidence for each one |
+| `validate_extraction` | No | Applies the deterministic rules and records Issues |
+| `retry_extraction` | Yes | Runs the extraction one more time |
+| `human_review` | No | Pauses the graph until a Decision arrives |
+| `apply_human_corrections` | No | Merges the reviewer's Corrections into the data |
+| `finalize` | Yes | Writes the summary |
+
+These nodes are steps of a fixed workflow, not AI agents: the LLM answers specific questions and Python code chooses the next step. A node calls the model through the `LLMProvider` protocol, implemented for Gemini in [`gemini.py`](backend/app/ai/providers/gemini.py), so LangGraph does not know which model is used.
+
+Example, an invoice with an invalid CNPJ: classify → extract → validate (Issue) → retry → validate (Issue remains) → human review.
+
+### Routing
+
 - `unknown` documents skip extraction and validation. `finalize` still produces a short summary.
 - `retry_extraction` runs at most once (`MAX_RETRIES = 1`) to bound cost and avoid loops.
 - `human_review` pauses with `interrupt()`; the Execution is `awaiting_review` until a Decision arrives.
@@ -132,7 +165,7 @@ flowchart TD
 | Area | Technology |
 |---|---|
 | API | FastAPI, Uvicorn, `python-multipart` |
-| Workflow | LangGraph and `langgraph-checkpoint-postgres` (LangChain is not used) |
+| Workflow | LangGraph and `langgraph-checkpoint-postgres` (no LangChain code; `langchain-core` is installed only as a LangGraph dependency) |
 | LLM | Gemini through `google-genai`, behind an `LLMProvider` protocol |
 | Data | PostgreSQL, SQLAlchemy 2 (async), Alembic, `psycopg` v3 |
 | Contracts | Pydantic v2, `pydantic-settings` |
