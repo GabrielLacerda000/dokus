@@ -28,9 +28,17 @@ def test_valid_cnpj_is_accepted_with_or_without_punctuation(cnpj):
     assert is_valid_cnpj(cnpj)
 
 
+@pytest.mark.parametrize("cnpj", ["12.ABC.345/01DE-35", "12ABC34501DE35", "12.abc.345/01de-35"])
+def test_valid_alphanumeric_cnpj_is_accepted(cnpj):
+    assert is_valid_cnpj(cnpj)
+
+
 @pytest.mark.parametrize(
     "cnpj",
     [
+        "12.ABC.345/01DE-36",  # alphanumeric with a wrong check digit
+        "12.ABC.345/01DE-3A",  # check digits are always numeric
+        "12.ÁBC.345/01DE-35",  # only unaccented letters
         "11.222.333/0001-82",  # wrong check digit
         "00.000.000/0000-00",  # repeated digits
         "1122233300018",  # too short

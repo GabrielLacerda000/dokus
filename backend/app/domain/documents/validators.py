@@ -33,13 +33,15 @@ def is_valid_cpf(value: str) -> bool:
 
 
 def is_valid_cnpj(value: str) -> bool:
-    """Validate a Brazilian CNPJ using its two check digits."""
-    if re.search(r"[^\d.\-/\s]", value):
+    """Validate a Brazilian CNPJ, numeric or alphanumeric, using its two check digits.
+
+    Alphanumeric CNPJs (IN RFB 2.229/2024) allow A-Z in the first 12 positions; each character
+    counts as its ASCII code minus 48, which leaves digits with their own value.
+    """
+    text = re.sub(r"[.\-/\s]", "", value).upper()
+    if not re.fullmatch(r"[0-9A-Z]{12}[0-9]{2}", text) or len(set(text)) == 1:
         return False
-    digits = _digits(value)
-    if len(digits) != 14 or len(set(digits)) == 1:
-        return False
-    nums = [int(c) for c in digits]
+    nums = [ord(c) - ord("0") for c in text]
     first = _check_digit(nums[:12], [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2])
     second = _check_digit(nums[:13], [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2])
     return nums[12] == first and nums[13] == second
