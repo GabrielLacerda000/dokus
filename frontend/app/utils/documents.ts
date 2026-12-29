@@ -45,8 +45,11 @@ export const SCHEMAS: Record<DocumentType, FieldDef[]> = {
     { key: 'recipient', label: 'Destinatário', kind: 'text' },
     { key: 'issuer_tax_id', label: 'CNPJ/CPF do emitente', kind: 'tax_id' },
     { key: 'issue_date', label: 'Emissão', kind: 'date' },
-    { key: 'total_amount', label: 'Valor total', kind: 'money' },
     { key: 'items', label: 'Itens', kind: 'items' },
+    { key: 'discount', label: 'Desconto', kind: 'money' },
+    { key: 'shipping', label: 'Frete', kind: 'money' },
+    { key: 'additional_taxes', label: 'Impostos somados ao total', kind: 'money' },
+    { key: 'total_amount', label: 'Valor total', kind: 'money' },
   ],
   contract: [
     { key: 'parties', label: 'Partes', kind: 'list' },

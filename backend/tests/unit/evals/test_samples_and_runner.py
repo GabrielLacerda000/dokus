@@ -22,7 +22,7 @@ def test_sample_set_has_the_agreed_coverage():
     samples = load_samples(SAMPLES_DIR)
 
     categories = Counter(s.expected.category for s in samples)
-    assert 9 <= len(samples) <= 12
+    assert 9 <= len(samples) <= 13
     assert categories["unknown"] >= 2
     assert all(categories[c] >= 2 for c in ("contract", "invoice", "commercial_proposal"))
     assert sum(1 for s in samples if s.expected.issues) >= 2

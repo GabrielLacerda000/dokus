@@ -72,6 +72,10 @@ class InvoiceData(BaseModel):
     total_amount: Money | None = None
     issue_date: str | None = None
     items: list[LineItem] = []
+    # What separates the total from the sum of the items.
+    discount: Money | None = None
+    shipping: Money | None = None
+    additional_taxes: Money | None = None  # charged on top, not already in the item prices
 
 
 class CommercialProposalData(BaseModel):

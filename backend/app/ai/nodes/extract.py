@@ -26,7 +26,8 @@ def make_extract_information(provider: LLMProvider):
         category = state["document_type"]
         result = await call_llm(
             provider,
-            prompt.build_prompt(category, state["document_pages"]),
+            # Empty on the first attempt; on the retry, what the first one failed.
+            prompt.build_prompt(category, state["document_pages"], state["validation_errors"]),
             _SCHEMAS[category],
             prompt.SYSTEM,
         )

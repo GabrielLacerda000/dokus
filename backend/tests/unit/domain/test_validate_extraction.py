@@ -45,16 +45,27 @@ def proposal(**overrides):
     return {**data, **overrides}
 
 
+def quote_of(value):
+    """A quote that states ``value``."""
+    if isinstance(value, list):
+        return " ".join(
+            str(entry.get("amount") if isinstance(entry, dict) else entry) for entry in value
+        )
+    return str(value)
+
+
 def issues_for(category, data, evidence=(), pages=("",), **kwargs):
     """Validate with every populated field backed by evidence, unless ``evidence`` covers it."""
     given = list(evidence)
     backed = {e.field for e in given}
     filler = [
-        Evidence(field=name, quote="", page=1)
+        Evidence(field=name, quote=quote_of(value), page=1)
         for name, value in data.items()
         if not (value is None or str(value).strip() in ("", "[]")) and name not in backed
     ]
-    return validate_extraction(category, data, given + filler, list(pages), **kwargs)
+    first, *rest = pages
+    page = "\n".join([first, *(item.quote for item in filler)])
+    return validate_extraction(category, data, given + filler, [page, *rest], **kwargs)
 
 
 def fields(issues):
@@ -161,7 +172,7 @@ PAGES = ["Contract between Acme\nLtda and Beta.", "Total:   R$ 1.000,00"]
 
 def test_evidence_found_after_whitespace_and_case_normalisation_passes():
     ev = [Evidence(field="parties", quote="ACME  ltda AND beta", page=1)]
-    assert issues_for(C.CONTRACT, contract(), ev, PAGES) == []
+    assert issues_for(C.CONTRACT, contract(parties=["Acme Ltda", "Beta"]), ev, PAGES) == []
 
 
 def test_evidence_quote_not_on_cited_page_is_an_issue():
@@ -185,8 +196,8 @@ def test_evidence_citing_a_nonexistent_page_is_an_issue():
 
 
 def test_a_populated_field_without_evidence_is_an_issue():
-    ev = [Evidence(field="parties", quote="", page=1)]
-    issues = validate_extraction(C.CONTRACT, contract(), ev, ["x"])
+    ev = [Evidence(field="parties", quote="Acme Ltda, Beta SA", page=1)]
+    issues = validate_extraction(C.CONTRACT, contract(), ev, ["Acme Ltda, Beta SA"])
     assert fields(issues) == {"subject", "total_amount", "start_date", "end_date", "duration"}
     assert all(i.reason == "no supporting evidence" for i in issues)
     assert next(i for i in issues if i.field == "subject").extracted_value == "Software maintenance"
@@ -194,8 +205,11 @@ def test_a_populated_field_without_evidence_is_an_issue():
 
 def test_a_blank_field_does_not_need_evidence():
     data = contract(total_amount=None, start_date=None, end_date=None, duration=None)
-    ev = [Evidence(field="parties", quote="", page=1), Evidence(field="subject", quote="", page=1)]
-    assert validate_extraction(C.CONTRACT, data, ev, ["x"]) == []
+    ev = [
+        Evidence(field="parties", quote="Acme Ltda, Beta SA", page=1),
+        Evidence(field="subject", quote="", page=1),
+    ]
+    assert validate_extraction(C.CONTRACT, data, ev, ["Acme Ltda, Beta SA"]) == []
 
 
 def test_evidence_for_a_field_that_is_not_in_the_data_is_an_issue():
@@ -219,3 +233,24 @@ def test_human_provided_fields_do_not_need_evidence():
     data["duration"] = None
     issues = validate_extraction(C.CONTRACT, data, ev, ["x"], human_fields=["parties"])
     assert issues == []
+
+
+def test_invoice_total_accounts_for_discount_shipping_and_added_taxes():
+    data = invoice(
+        total_amount="325.00", discount="10.00", shipping="20.00", additional_taxes="15.00"
+    )
+    assert issues_for(C.INVOICE, data) == []
+
+
+def test_invoice_total_ignoring_the_discount_is_an_issue():
+    (issue,) = issues_for(C.INVOICE, invoice(discount="10.00"))
+    assert issue.field == "total_amount"
+
+
+@pytest.mark.parametrize(("total", "valid"), [("300.01", True), ("300.02", False)])
+def test_invoice_total_tolerates_one_cent(total, valid):
+    assert (issues_for(C.INVOICE, invoice(total_amount=total)) == []) is valid
+
+
+def test_negative_discount_is_an_issue():
+    assert "discount" in fields(issues_for(C.INVOICE, invoice(discount="-10")))

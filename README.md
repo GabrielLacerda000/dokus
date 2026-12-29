@@ -24,7 +24,7 @@ Domain terms (Document, Execution, Extraction, Evidence, Issue, Review, Decision
 
 ## Overview
 
-Reading contracts, invoices and proposals by hand is slow, and trusting an LLM blindly is risky. Dokus uses the LLM only where it is useful (classifying, extracting, summarising) and puts deterministic checks around it: CNPJ/CPF check digits (including alphanumeric CNPJs), date order, totals that must add up, and a check that every populated field has a quote that really appears on the cited page. When a result still has Issues after one retry, the Execution stops and waits for a person to approve (optionally with Corrections) or reject.
+Reading contracts, invoices and proposals by hand is slow, and trusting an LLM blindly is risky. Dokus uses the LLM only where it is useful (classifying, extracting, summarising) and puts deterministic checks around it: CNPJ/CPF check digits (including alphanumeric CNPJs), date order, totals that must add up (items, less discount, plus shipping and added taxes), and a check that every populated field has a quote that really appears on the cited page and states the extracted value. When a result still has Issues after one retry, the Execution stops and waits for a person to approve (optionally with Corrections) or reject.
 
 **What it does**
 
@@ -503,6 +503,7 @@ Short records of the choices that are hard to reverse or surprising:
 | [0005](docs/adr/0005-separate-domain-logic-from-ai-infrastructure.md) | Separation between domain logic and AI infrastructure |
 | [0006](docs/adr/0006-provider-agnostic-llm-abstraction.md) | Provider-agnostic LLM abstraction, Gemini first |
 | [0007](docs/adr/0007-wait-out-llm-rate-limits.md) | Wait out LLM rate limits and overload inside the provider |
+| [0008](docs/adr/0008-check-extracted-values-against-the-document.md) | Check extracted values against their quotes and treat Document text as untrusted |
 
 ## Limitations
 
@@ -513,6 +514,8 @@ Short records of the choices that are hard to reverse or surprising:
 - Only the `gemini` provider exists; a wrong `LLM_PROVIDER` or missing key shows up when an Execution runs, not at startup.
 - Uploaded files are kept on local disk and are never deleted by the app.
 - The validators encode Brazilian rules (CNPJ/CPF) and a fixed set of fields per category.
+- **Evidence does not prove meaning.** A quote that states the value can still be the wrong one, such as the due date taken as the issue date. `subject`, `duration` and item descriptions are not compared with their quotes. A value the Document only implies ("valid for 30 days") or writes in words goes to Review.
+- **Prompt injection is mitigated, not prevented.** Document text is delimited and declared untrusted to the model, and its output is bound to a schema and checked by the validators. An author can still hide a false value in a PDF (white on white text, for instance): the quote exists and states it.
 - No authentication and no multi-user separation.
 - The front end has a development setup only; there is no production deployment.
 
@@ -535,7 +538,7 @@ Graph state (`DocumentState`) is a typed record of one Execution: pages, categor
 The graph is compiled with `AsyncPostgresSaver`, and the thread id is the Execution id. When `human_review` calls `interrupt()`, the state is saved and the run stops; the Execution becomes `awaiting_review`. The review endpoint loads that state to validate the Corrections, atomically moves the Execution to `running`, and a background task calls the graph with `Command(resume=decision)`. Because the state is in PostgreSQL, this works after a restart too.
 
 **4. How can hallucinations be reduced during structured extraction?**
-The output must match a Pydantic schema; the prompt asks for a literal quote and page per field; and the validators check that each quote is on the cited page, plus required fields, dates, amounts, tax-id check digits and totals. The model may answer `unknown` for a category. Anything that still fails goes to a person after one retry. Confidence scores from the model are not trusted.
+The output must match a Pydantic schema; the prompt asks for a literal quote and page per field; and the validators check that each quote is on the cited page and states the value (amounts, dates, tax ids and names), plus required fields, dates, amounts, tax-id check digits and totals. The model may answer `unknown` for a category. Anything that still fails goes to a person after one retry. Confidence scores from the model are not trusted.
 
 **5. When should Pydantic and deterministic validation be used?**
 Pydantic checks shape at boundaries: HTTP bodies, LLM output and Corrections. Deterministic validators check meaning: is this CNPJ valid, does the total match the items, is the end date after the start? Dates are kept as strings in the schema so a bad date becomes an Issue and not a parse error. See [ADR 0003](docs/adr/0003-pydantic-for-contracts-and-validation.md).

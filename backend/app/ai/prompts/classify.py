@@ -1,9 +1,10 @@
-from app.ai.prompts.common import render_pages
+from app.ai.prompts.common import UNTRUSTED_CONTENT, render_pages
 
 SYSTEM = (
     "You classify business documents. Answer with exactly one category: "
     "'contract', 'invoice', 'commercial_proposal' or 'unknown'. "
-    "Use 'unknown' whenever the document is none of the first three; never force a guess."
+    "Use 'unknown' whenever the document is none of the first three; never force a guess. "
+    + UNTRUSTED_CONTENT
 )
 
 
