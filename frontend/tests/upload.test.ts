@@ -4,7 +4,7 @@ import type { DocumentRecord } from '../shared/types/documents'
 import { documentRead, fakeApi, settle } from './fakes'
 
 /** A dropzone; leaving the screen and coming back gives a new one over the same API. */
-function setup(network = fakeApi()) {
+function setup(network = fakeApi(), maxBytes: number | null = 10 * 1024 * 1024, exhausted = false) {
   const state = {
     state: { value: 'idle' as UploadState },
     file: { value: null as { name: string, size?: number } | null },
@@ -12,13 +12,17 @@ function setup(network = fakeApi()) {
   }
   const accepted: DocumentRecord[] = []
   const failures: string[] = []
+  const rereads: unknown[] = []
   const upload = createUpload({
     uploadDocument: network.api.uploadDocument,
+    maxBytes: () => maxBytes ?? undefined,
+    budgetExhausted: () => exhausted,
+    reloadLimits: () => { rereads.push(true) },
     state,
     accepted: (doc) => { accepted.push(doc) },
     failed: ({ title }, name) => failures.push(`${name}: ${title}`),
   })
-  return { network, state, accepted, failures, upload }
+  return { network, state, accepted, failures, rereads, upload }
 }
 
 const file = (name = 'contrato.txt', content = 'conteudo') => new File([content], name)
@@ -60,6 +64,24 @@ describe('file checks', () => {
 
     // Reading 10 MB can take longer than `settle` waits.
     await vi.waitFor(() => expect(network.urls()).toHaveLength(1))
+  })
+
+  it('checks the size against the limit the server applies', () => {
+    const { network, state, upload } = setup(fakeApi(), 100)
+
+    upload.handleFiles([file('grande.txt', 'a'.repeat(101))])
+
+    expect(state.error.value.text).toMatch(/grande\.txt/)
+    expect(network.urls()).toEqual([])
+  })
+
+  it('leaves the size to the server when the limit is unknown', async () => {
+    const { network, upload } = setup(fakeApi(), null)
+    network.reply({ status: 202, body: documentRead() })
+
+    upload.handleFiles([file('grande.txt', 'a'.repeat(10 * MB + 1))])
+
+    await vi.waitFor(() => expect(network.urls()).toEqual(['/api/documents']))
   })
 
   it.each([[null], [undefined], [[]]])('does nothing with %j', (files) => {
@@ -188,7 +210,7 @@ describe('submitting again', () => {
 
   it.each([
     ['accepted', accept()],
-    ['refused', { status: 422, body: { detail: 'The file has no text content' } }],
+    ['refused', { status: 422, body: { detail: { code: 'empty_text', message: 'x', params: {} } } }],
   ])('sends a new key once the file was %s', async (_case, answer) => {
     const { network, upload } = setup()
     network.reply(noAnswer(), answer, accept())
@@ -216,5 +238,41 @@ describe('submitting again', () => {
     const [first, other, again] = keys(network)
     expect(other).not.toBe(first)
     expect(again).toBe(first)
+  })
+})
+
+describe('the usage budget', () => {
+  const refused = { status: 429, body: { detail: { code: 'usage_budget_exhausted', message: 'x', params: {} } } }
+
+  it('refusing an upload is stated as such, and the limits are read again', async () => {
+    const { network, state, rereads, upload } = setup()
+    network.reply(refused)
+
+    upload.handleFiles([file()])
+    await settle()
+
+    expect(state.error.value.title).toBe('Limite diário de uso atingido')
+    expect(rereads).toHaveLength(1)
+  })
+
+  it('leaves the limits alone on any other failure', async () => {
+    const { network, rereads, upload } = setup()
+    network.reply({ status: 500 })
+
+    upload.handleFiles([file()])
+    await settle()
+
+    expect(rereads).toEqual([])
+  })
+
+  it('once known to be exhausted, lets no file or sample be sent', async () => {
+    const { network, state, upload } = setup(fakeApi(), 10 * MB, true)
+
+    upload.handleFiles([file()])
+    await upload.send('exemplo.txt', async () => file())
+    upload.setDragging(true)
+
+    expect(network.urls()).toEqual([])
+    expect(state.state.value).toBe('idle')
   })
 })

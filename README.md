@@ -43,7 +43,7 @@ Sample documents are Brazilian Portuguese; code, field names and documentation a
 
 ## Features
 
-- Upload of PDF (with selectable text) or TXT files, up to 10 MB, validated by content and not by extension or declared MIME type.
+- Upload of PDF (with selectable text) or TXT files, up to 10 MB and 60,000 characters of text, validated by content and not by extension or declared MIME type.
 - Classification into `contract`, `invoice`, `commercial_proposal` or `unknown`. `unknown` is a valid answer and skips extraction.
 - Structured extraction per category, with Evidence (a literal quote and a page) for every populated field.
 - Deterministic validation producing Issues (field, reason, extracted value).
@@ -269,7 +269,8 @@ These come from `Settings` in `backend/app/core/config.py`. Names are case-insen
 | `LOG_LEVEL` | `INFO` | Log level for the JSON logs on stdout. |
 | `STORAGE_DIR` | `storage` | Directory for uploaded files (`<STORAGE_DIR>/uploads/`), a relative path is resolved against `backend/`. |
 | `MAX_UPLOAD_BYTES` | `10485760` (10 MB) | Maximum accepted upload size. |
-| `MAX_DOCUMENT_CHARS` | `200000` | Maximum text length of a Document; longer ones are refused with `413`. |
+| `MAX_DOCUMENT_CHARS` | `60000` | Maximum text length of a Document; longer ones are refused with `413`. |
+| `DAILY_TOKEN_BUDGET` | `500000` | [Usage budget](#usage-budget): LLM tokens of the last 24 hours at which new Executions are refused. `0` turns it off. |
 | `MAX_CONCURRENT_EXECUTIONS` | `4` | Workflow runs in flight at once in this process; the rest wait. |
 | `EXECUTION_TIMEOUT_SECONDS` | `1200` | Wall-clock limit for one run or resume; beyond it the Execution fails. |
 | `LLM_TIMEOUT_SECONDS` | `60` | HTTP timeout of a single LLM request. |
@@ -277,9 +278,29 @@ These come from `Settings` in `backend/app/core/config.py`. Names are case-insen
 
 A missing `DATABASE_URL` stops the app at startup. A missing `LLM_API_KEY` or an unknown `LLM_PROVIDER` is not checked at startup: the Execution that needs the provider ends as `failed` with the error.
 
+### Usage budget
+
+One cap for the whole app, so that an exposed instance cannot spend the API key without bound ([ADR 0009](docs/adr/0009-global-daily-usage-budget.md)). It counts the recorded tokens (input plus output) of the Executions created in the last 24 hours, plus 35,000 reserved for each one still `pending` or `running`, about what the longest Document accepted spends. Once that reaches `DAILY_TOKEN_BUDGET`, upload and reprocessing answer `429`. Review decisions, `Idempotency-Key` repeats and reads keep working.
+
+Requests that start an Execution take turns at the check, so simultaneous ones cannot pass it together. It is still approximate: the reservation is an estimate, which a retry or a very long extraction exceeds, and a request that gets no response from the provider reports no tokens.
+
 ## API documentation
 
-All routes are under `/api`. Errors use FastAPI's `{"detail": ...}` body. Identifiers are UUIDs.
+All routes are under `/api`. Identifiers are UUIDs.
+
+Every refusal the API raises on purpose answers with a structured `detail`: a stable `code`, an English `message` and `params` (empty unless listed below).
+
+```json
+{
+  "detail": {
+    "code": "file_too_large",
+    "message": "File exceeds the maximum size of 10 MB",
+    "params": { "max_bytes": 10485760 }
+  }
+}
+```
+
+The codes are the `ErrorCode` enum in [backend/app/domain/errors.py](backend/app/domain/errors.py). Match on `code`, never on `message`. Request-validation errors raised by the framework (and unknown routes or unexpected failures) keep FastAPI's own `detail` format and carry no code.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
@@ -290,6 +311,7 @@ All routes are under `/api`. Errors use FastAPI's `{"detail": ...}` body. Identi
 | `GET` | `/api/executions/{id}` | Execution status and Issues |
 | `GET` | `/api/executions/{id}/result` | Final result of a completed Execution |
 | `POST` | `/api/executions/{id}/review` | Submit a Decision on an Execution awaiting Review (`202`) |
+| `GET` | `/api/limits` | The upload limits the server applies |
 | `GET` | `/api/health` | Health check |
 
 ### `POST /api/documents`
@@ -314,16 +336,33 @@ curl -F "file=@contract.pdf" http://127.0.0.1:8000/api/documents
 }
 ```
 
-Rejected uploads, all with `{"detail": "<message>"}`:
+Rejected uploads:
 
-| Status | Case |
-|---|---|
-| `413` | The file is larger than `MAX_UPLOAD_BYTES` (10 MB by default), or its text is longer than `MAX_DOCUMENT_CHARS`. |
-| `422` | Not a PDF or text file by content, the PDF cannot be read, the PDF has no extractable text (scanned), or the text file is empty. |
+| Status | Code | Case |
+|---|---|---|
+| `413` | `file_too_large` | The file is larger than `MAX_UPLOAD_BYTES` (10 MB by default). `params`: `max_bytes`. |
+| `413` | `text_too_long` | The text is longer than `MAX_DOCUMENT_CHARS` (60,000 by default). `params`: `characters`, `max_characters`. |
+| `422` | `unsupported_file_type` | Not a PDF or text file by content. |
+| `422` | `pdf_unreadable` | The PDF cannot be read. |
+| `422` | `pdf_without_text` | The PDF has no extractable text (scanned). |
+| `422` | `empty_text` | The text file is empty. |
+| `429` | `usage_budget_exhausted` | The [Usage budget](#usage-budget) is exhausted. No Document is saved. Also answers `POST /api/documents/{id}/executions`. |
+
+`POST /api/documents/{id}/executions` checks the stored file against the current limits and answers `413` (`text_too_long` or `file_too_large`) like an upload, for a Document accepted under higher ones.
+
+### `GET /api/limits`
+
+```json
+{ "max_bytes": 10485760, "max_characters": 60000, "budget_exhausted": false }
+```
+
+The upload screen states the two limits and, while `budget_exhausted` is `true`, disables upload, samples and reprocessing with an explanation. If the request fails it states no numbers and the server still validates the upload.
+
+Each model response is capped as well: 16,384 tokens for extraction (about 170 invoice items: Gemini spent some 93 output tokens per item on a 100-item test invoice) and 1,024 for classification and for the summary. A truncated response fails the Execution with `LLMTruncatedError`, except the summary, which falls back to a fixed text. Its tokens are still recorded. Gemini thinking tokens count against this cap as well as the answer itself, and they are recorded as output tokens, since they are billed as output. No thinking level is set, so the model's default applies.
 
 ### `GET /api/documents` and `GET /api/documents/{id}`
 
-A Document has the same shape as the upload response. `status` and `execution_id` always come from the latest Execution, and `document_type` is filled once classification finishes. `GET /api/documents/{id}` returns `404` (`"Document not found"`) for an unknown id.
+A Document has the same shape as the upload response. `status` and `execution_id` always come from the latest Execution, and `document_type` is filled once classification finishes. `GET /api/documents/{id}` returns `404` (`document_not_found`) for an unknown id.
 
 `GET /api/documents` returns one page, newest first:
 
@@ -336,13 +375,13 @@ A Document has the same shape as the upload response. `status` and `execution_id
 | `limit` | Page size, 1 to 200 (default 50). |
 | `cursor` | The `next_cursor` of the previous page. `next_cursor` is `null` on the last page. |
 
-An out-of-range `limit` or a malformed `cursor` returns `422`.
+A malformed `cursor` returns `422` (`invalid_cursor`). An out-of-range `limit` returns a request-validation `422`.
 
 ### `POST /api/documents/{id}/executions`
 
 Starts a new Execution of an existing Document, using the stored file, with no body. Use it after a `failed` Execution or to run the workflow again. Earlier Executions are kept, and the Document then reports the status of this new one.
 
-`202 Accepted` returns the new Execution (`status` is `pending`; poll `GET /api/executions/{id}`). `404` (`"Document not found"`) for an unknown id; `409` while the Document already has an Execution in progress.
+`202 Accepted` returns the new Execution (`status` is `pending`; poll `GET /api/executions/{id}`). `404` (`document_not_found`) for an unknown id; `409` (`execution_in_progress`) while the Document already has an Execution in progress.
 
 ### `GET /api/executions/{id}`
 
@@ -368,7 +407,7 @@ Poll this endpoint. `status` is one of `pending`, `running`, `awaiting_review`, 
 }
 ```
 
-When an Execution ends as `failed`, `error` carries `"<type>: <message>"`. The message is safe by construction: a provider error keeps its (length-limited) message, and any other exception is reduced to its type with a generic message, so document text and extracted values never reach the API or the logs (for example a provider error, or `interrupted: the process stopped before the execution finished` after a restart). `404` (`"Execution not found"`) for an unknown id. `GET /api/executions/{id}` shows Issues but not the full extraction; the extracted fields are returned by `/review` while the Execution awaits Review and by `/result` once it completes. On a `rejected` Execution, `rejection_reason` carries the reviewer's reason, if one was sent.
+When an Execution ends as `failed`, `error` carries `"<type>: <message>"`. The message is safe by construction: a provider error keeps its (length-limited) message, and any other exception is reduced to its type with a generic message, so document text and extracted values never reach the API or the logs (for example a provider error, or `interrupted: the process stopped before the execution finished` after a restart). `404` (`execution_not_found`) for an unknown id. `GET /api/executions/{id}` shows Issues but not the full extraction; the extracted fields are returned by `/review` while the Execution awaits Review and by `/result` once it completes. On a `rejected` Execution, `rejection_reason` carries the reviewer's reason, if one was sent.
 
 ### `GET /api/executions/{id}/result`
 
@@ -395,11 +434,11 @@ Available only when the Execution is `completed`.
 }
 ```
 
-For an `unknown` document, `fields` is `null` and `evidence` is empty. Errors: `404` for an unknown id; `409` (`"Execution has no result yet"`) when the status is anything other than `completed`, including `rejected` and `failed`.
+For an `unknown` document, `fields` is `null` and `evidence` is empty. Errors: `404` (`execution_not_found`) for an unknown id; `409` (`result_not_ready`) when the status is anything other than `completed`, including `rejected` and `failed`.
 
 ### `GET /api/executions/{id}/review`
 
-What a reviewer needs while the Execution is `awaiting_review`: `document_type`, every extracted value in `fields`, `evidence`, `issues`, and `pages` (the Document text, one entry per page). Errors: `404` for an unknown id; `409` in any other status.
+What a reviewer needs while the Execution is `awaiting_review`: `document_type`, every extracted value in `fields`, `evidence`, `issues`, and `pages` (the Document text, one entry per page). Errors: `404` (`execution_not_found`) for an unknown id; `409` (`not_awaiting_review`) in any other status.
 
 ### `POST /api/executions/{id}/review`
 
@@ -421,15 +460,18 @@ Submit a Decision for an Execution in `awaiting_review`. The body is never raw g
 | Status | Case |
 |---|---|
 | `202` | Decision accepted; the workflow resumes in the background. |
-| `404` | `"Execution not found"`. |
-| `409` | `"Execution is not awaiting review"`: the Execution is in another status, or another submission already claimed it. Only one concurrent submission resumes the graph. |
-| `422` | The corrections are invalid (unknown field, wrong type, or the merged data still breaks a validation rule), or the body itself is invalid. The graph is not resumed and the Execution stays `awaiting_review`. |
+| `404` | `execution_not_found`. |
+| `409` | `not_awaiting_review`: the Execution is in another status, or another submission already claimed it. Only one concurrent submission resumes the graph. |
+| `422` | The corrections are invalid (`invalid_corrections`: unknown field, wrong type, or the merged data still breaks a validation rule), or the body itself is invalid (request validation, no code). The graph is not resumed and the Execution stays `awaiting_review`. |
 
 `422` for invalid corrections:
 
 ```json
 {
   "detail": {
+    "code": "invalid_corrections",
+    "message": "The corrections are invalid",
+    "params": {},
     "issues": [
       {
         "field": "issuer_tax_id",
@@ -482,13 +524,24 @@ pnpm build
 uv run python -m app.evals
 ```
 
-This runs the workflow over the synthetic documents in [`samples/`](samples/README.md) and writes a Markdown report to `evals/reports/` (git-ignored). Options: `--samples-dir` and `--output-dir`.
+This runs the workflow over the synthetic documents in [`samples/`](samples/README.md) and writes a Markdown report to `evals/reports/` (git-ignored). Options: `--samples-dir`, `--output-dir`, `--baseline` and `--save-baseline`.
 
 - It is **manual and never part of pytest or CI**.
 - It uses the **real LLM provider** from your `.env` (`LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`), so it spends API quota; the Gemini free tier has rate limits and a run over all samples can hit them.
 - It runs the graph directly, without the API or the database, using an in-memory checkpointer. Documents that would go to human review simply stay paused with their Issues recorded.
-- The 12 samples are synthetic Brazilian-Portuguese documents (no real data): contracts, invoices, proposals, `unknown` documents, and "trap" documents with deliberate inconsistencies (an invalid CNPJ, inverted dates). Each has an `.expected.json`. Regenerate them with `uv run python ../samples/generate_samples.py`.
-- The report covers classification accuracy, field extraction accuracy, evidence accuracy, validation precision and recall, latency and token usage. LLM-reported confidence is not used.
+- The 16 samples are synthetic Brazilian-Portuguese documents (no real data): contracts, invoices, proposals, `unknown` documents, and "trap" documents with deliberate inconsistencies (an invalid CNPJ, inverted dates), five of them carrying prompt injections. Each has an `.expected.json`. Regenerate them with `uv run python ../samples/generate_samples.py`.
+- The report covers classification accuracy, field extraction accuracy, evidence accuracy, validation precision and recall, injections resisted, latency and token usage. LLM-reported confidence is not used.
+- A sample that fails (a provider `503`, say) is retried once. One that fails again is listed apart, the report says "N of M evaluated", and it is left out of every metric. A failed summary call counts as a failed sample too. A run that pauses for Review writes no summary, so an injection aimed only at the summary is reported as not tested and left out of the injections resisted count.
+
+#### Baseline
+
+`evals/baseline.json` is the run every report is compared with: its metrics, model, date and sample counts. It is committed to the repository and written only on request:
+
+```bash
+uv run python -m app.evals --save-baseline
+```
+
+Each report then shows the change in every metric (percentage points for the ratios) and warns when the model or the sample count differs from the baseline's, since those runs are not alike. A drop never fails the command, and without a baseline file the report just says there is none. A run in which no sample could be evaluated is not saved. No baseline is recorded yet.
 
 ## Architecture decisions
 
@@ -509,6 +562,7 @@ Short records of the choices that are hard to reverse or surprising:
 
 - **Background execution is in-process and not durable.** Processing uses FastAPI `BackgroundTasks`, which is not a job queue. If the process stops, an unfinished run is lost. The LangGraph checkpointer preserves graph state, but it does not reschedule the task: nothing restarts the run by itself.
 - **Interrupted Executions are marked failed, not rescheduled.** On startup, every Execution left `pending` or `running` is marked `failed` with the error type `interrupted`, so stored state stays honest. They are not retried; call `POST /api/documents/{id}/executions` to run a new Execution of the same Document. Executions in `awaiting_review` are left alone, because they are paused on purpose and can still be reviewed after a restart. A resume that was claimed but not finished when the process died is also marked `failed`.
+- **Some spent tokens are never seen.** A failed Execution records the tokens its checkpoint holds, including those of a response that arrived truncated or unreadable. A request that gets no response (an HTTP error, a network failure, a timeout) reports no usage, so whatever the provider billed for it is missing from the record.
 - **Scanned PDFs and OCR are out of scope.** Only PDFs with selectable text and TXT files are accepted; a scanned PDF is rejected with `422`. DOCX and images are not supported either.
 - **Gemini free-tier rate limits.** The provider retries transient errors (429, server errors, timeouts) twice, waiting as long as a `429` asks (up to 60 s) and longer on a `503` ([ADR 0007](docs/adr/0007-wait-out-llm-rate-limits.md)). Beyond that the Execution ends as `failed`, and the manual evaluation may stop partway through its samples.
 - Only the `gemini` provider exists; a wrong `LLM_PROVIDER` or missing key shows up when an Execution runs, not at startup.

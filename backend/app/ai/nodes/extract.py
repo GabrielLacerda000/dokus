@@ -35,7 +35,7 @@ def make_extract_information(provider: LLMProvider):
         update = {
             "extracted_data": extraction.data.model_dump(mode="json"),
             "evidence": [item.model_dump() for item in extraction.evidence],
-            "usage": add_usage(state, result),
+            "usage": add_usage(state["usage"], result.usage),
         }
         log_node(WorkflowNode.EXTRACT_INFORMATION, state, started, **update["usage"])
         return update

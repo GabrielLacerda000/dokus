@@ -9,7 +9,13 @@ from google.genai import errors as genai_errors
 from google.genai import types
 from pydantic import BaseModel
 
-from app.ai.providers.llm import LLMProviderError, LLMResult, TokenUsage
+from app.ai.providers.llm import (
+    MAX_OUTPUT_TOKENS,
+    LLMProviderError,
+    LLMResult,
+    LLMTruncatedError,
+    TokenUsage,
+)
 
 MAX_RETRIES = 2
 BACKOFF_SECONDS = (0.5, 1.5)
@@ -50,6 +56,11 @@ def _backoff(exc: Exception, attempt: int) -> float:
     return BACKOFF_SECONDS[attempt]
 
 
+def _is_truncated(response: Any) -> bool:
+    candidates = getattr(response, "candidates", None) or []
+    return any(c.finish_reason == types.FinishReason.MAX_TOKENS for c in candidates)
+
+
 class GeminiProvider:
     """LLMProvider backed by the official google-genai SDK (structured JSON output)."""
 
@@ -72,23 +83,37 @@ class GeminiProvider:
         self._sleep = sleep
 
     def generate_structured[T: BaseModel](
-        self, prompt: str, schema: type[T], *, system: str | None = None
+        self,
+        prompt: str,
+        schema: type[T],
+        *,
+        system: str | None = None,
+        max_output_tokens: int = MAX_OUTPUT_TOKENS,
     ) -> LLMResult[T]:
         config = types.GenerateContentConfig(
             system_instruction=system,
             response_mime_type="application/json",
             response_schema=schema,
+            max_output_tokens=max_output_tokens,
         )
         response = self._call_with_retries(prompt, config)
-
-        parsed = response.parsed
-        if not isinstance(parsed, schema):
-            raise LLMProviderError(f"Gemini output could not be parsed into {schema.__name__}")
+        # Read before the response is judged: a discarded one is billed all the same.
         meta = response.usage_metadata
+        # Thinking tokens are billed as output, and the Usage budget counts what is billed.
         usage = TokenUsage(
             input_tokens=getattr(meta, "prompt_token_count", None) or 0,
-            output_tokens=getattr(meta, "candidates_token_count", None) or 0,
+            output_tokens=(getattr(meta, "candidates_token_count", None) or 0)
+            + (getattr(meta, "thoughts_token_count", None) or 0),
         )
+        if _is_truncated(response):
+            raise LLMTruncatedError(
+                f"Gemini response truncated at {max_output_tokens} tokens", usage=usage
+            )
+        parsed = response.parsed
+        if not isinstance(parsed, schema):
+            raise LLMProviderError(
+                f"Gemini output could not be parsed into {schema.__name__}", usage=usage
+            )
         return LLMResult(parsed=parsed, usage=usage)
 
     def _call_with_retries(self, prompt: str, config: types.GenerateContentConfig) -> Any:

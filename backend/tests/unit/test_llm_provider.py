@@ -30,9 +30,10 @@ import httpx  # noqa: E402
 import httpx2  # noqa: E402
 import pytest  # noqa: E402
 from google.genai import errors as genai_errors  # noqa: E402
+from google.genai import types as genai_types  # noqa: E402
 
 from app.ai.providers.gemini import GeminiProvider  # noqa: E402
-from app.ai.providers.llm import LLMProviderError  # noqa: E402
+from app.ai.providers.llm import LLMProviderError, LLMTruncatedError  # noqa: E402
 
 
 class StubGenAIClient:
@@ -51,11 +52,13 @@ class StubGenAIClient:
         return outcome
 
 
-def gemini_response(parsed, prompt_tokens=7, output_tokens=3):
+def gemini_response(parsed, prompt_tokens=7, output_tokens=3, thought_tokens=None):
     return SimpleNamespace(
         parsed=parsed,
         usage_metadata=SimpleNamespace(
-            prompt_token_count=prompt_tokens, candidates_token_count=output_tokens
+            prompt_token_count=prompt_tokens,
+            candidates_token_count=output_tokens,
+            thoughts_token_count=thought_tokens,
         ),
     )
 
@@ -83,6 +86,14 @@ def test_gemini_returns_parsed_result_and_usage_and_requests_structured_output()
     assert request["config"].system_instruction == "be strict"
     assert request["config"].response_mime_type == "application/json"
     assert request["config"].response_schema is Invoice
+
+
+def test_gemini_counts_thinking_tokens_as_output():
+    provider, _ = make_gemini([gemini_response(Invoice(total=1.0), thought_tokens=40)])
+
+    result = provider.generate_structured("p", Invoice)
+
+    assert result.usage == TokenUsage(input_tokens=7, output_tokens=43)
 
 
 def api_error(cls, code):
@@ -182,6 +193,40 @@ def test_gemini_raises_provider_error_when_output_is_not_parseable():
 
     with pytest.raises(LLMProviderError, match="parse"):
         provider.generate_structured("p", Invoice)
+
+
+def test_gemini_caps_the_length_of_the_response():
+    provider, client = make_gemini([gemini_response(Invoice(total=1.0))] * 2)
+
+    provider.generate_structured("p", Invoice, max_output_tokens=1024)
+    provider.generate_structured("p", Invoice)
+
+    assert [r["config"].max_output_tokens for r in client.requests] == [1024, 16_384]
+
+
+@pytest.mark.parametrize("parsed", [None, Invoice(total=1.0)])
+def test_gemini_raises_provider_error_when_the_response_is_truncated(parsed):
+    response = gemini_response(parsed)
+    response.candidates = [SimpleNamespace(finish_reason=genai_types.FinishReason.MAX_TOKENS)]
+    provider, client = make_gemini([response])
+
+    with pytest.raises(LLMTruncatedError, match="truncated"):
+        provider.generate_structured("p", Invoice)
+
+    assert len(client.requests) == 1
+
+
+@pytest.mark.parametrize("truncated", [True, False], ids=["truncated", "not parseable"])
+def test_gemini_reports_what_a_discarded_response_spent(truncated):
+    response = gemini_response(None, prompt_tokens=1000, output_tokens=90, thought_tokens=10)
+    if truncated:
+        response.candidates = [SimpleNamespace(finish_reason=genai_types.FinishReason.MAX_TOKENS)]
+    provider, _ = make_gemini([response])
+
+    with pytest.raises(LLMProviderError) as raised:
+        provider.generate_structured("p", Invoice)
+
+    assert raised.value.usage == TokenUsage(input_tokens=1000, output_tokens=100)
 
 
 # --- Selection by configuration ---

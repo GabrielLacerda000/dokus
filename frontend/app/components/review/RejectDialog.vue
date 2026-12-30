@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { messageFor } from '~/api/messages'
+
 defineProps<{ sending: boolean }>()
 const emit = defineEmits<{ confirm: [reason: string] }>()
 
@@ -6,6 +8,7 @@ const dialog = useTemplateRef('dialog')
 const textarea = useTemplateRef('textarea')
 const reason = ref('')
 const invalid = ref(false)
+const tooShort = messageFor('reason_too_short').text
 
 watch(reason, (v) => { if (v.trim().length >= 5) invalid.value = false })
 
@@ -40,7 +43,7 @@ function confirm() {
         <label class="f-label" for="reject-reason"><span>Motivo da rejeição</span><span class="req">obrigatório</span></label>
         <textarea id="reject-reason" ref="textarea" v-model="reason" class="f-textarea" maxlength="1000" aria-describedby="reject-help reject-err" :aria-invalid="invalid" />
         <p id="reject-help" class="f-help">Ex.: documento duplicado, versão desatualizada, ilegível.</p>
-        <p v-if="invalid" id="reject-err" class="f-error"><AppIcon name="alertCircle" /><span>Descreva o motivo em pelo menos 5 caracteres. Ele fica registrado no histórico do documento.</span></p>
+        <p v-if="invalid" id="reject-err" class="f-error"><AppIcon name="alertCircle" /><span>{{ tooShort }}</span></p>
       </div>
     </div>
     <div class="dlg-foot">

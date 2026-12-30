@@ -55,6 +55,8 @@ class Execution(Base):
             text("created_at DESC"),
             text("id DESC"),
         ),
+        # Serves the window of the Usage budget.
+        Index("ix_executions_created_at", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)

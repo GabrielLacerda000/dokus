@@ -16,6 +16,8 @@ function fakeFetch(...replies: (Reply | Error)[]) {
   return { fetch, requests }
 }
 
+const refusal = (code: string, params: Record<string, unknown> = {}) => ({ detail: { code, message: 'x', params } })
+
 const documentRead = (over: Record<string, unknown> = {}) => ({
   id: 'd1', filename: 'fatura.pdf', mime_type: 'application/pdf', document_type: 'invoice',
   status: 'completed', execution_id: 'e1', created_at: '2026-12-20T10:00:00Z', ...over,
@@ -53,17 +55,49 @@ describe('uploadDocument', () => {
   })
 
   it.each([
-    [422, 'Only PDF and plain text (TXT) files are supported', 'Formato não aceito'],
-    [413, 'File exceeds the maximum size of 10 MB', 'Arquivo acima do limite'],
-    [413, 'Document text exceeds the maximum of 200000 characters', 'Texto longo demais'],
-    [422, 'The PDF has no extractable text (scanned PDFs are not supported)', 'PDF sem texto selecionável'],
-    [422, 'The PDF could not be read', 'PDF ilegível'],
-    [422, 'The file has no text content', 'Arquivo sem texto'],
-    [422, 'something new', 'Arquivo recusado'],
-  ])('explains a %i "%s" rejection in Portuguese', async (status, detail, title) => {
-    const { fetch } = fakeFetch({ status, body: { detail } })
+    [422, 'unsupported_file_type', 'Formato não aceito'],
+    [413, 'file_too_large', 'Arquivo acima do limite'],
+    [413, 'text_too_long', 'Texto longo demais'],
+    [422, 'pdf_without_text', 'PDF sem texto selecionável'],
+    [422, 'pdf_unreadable', 'PDF ilegível'],
+    [422, 'empty_text', 'Arquivo sem texto'],
+  ])('explains a %i "%s" rejection in Portuguese', async (status, code, title) => {
+    const { fetch } = fakeFetch({ status, body: refusal(code) })
 
     await expect(createDokusApi(fetch).uploadDocument(file)).rejects.toMatchObject({ kind: 'rejected', title, text: expect.stringMatching(/\S/) })
+  })
+
+  it('fills in the limit the server applied', async () => {
+    const { fetch } = fakeFetch({ status: 413, body: refusal('file_too_large', { max_bytes: 2 * 1048576 }) })
+
+    await expect(createDokusApi(fetch).uploadDocument(file)).rejects.toMatchObject({ text: expect.stringContaining('2 MB') })
+  })
+
+  it.each([
+    ['a code it does not know', refusal('something_new')],
+    ['a request validation error', { detail: [{ loc: ['header'], msg: 'too long' }] }],
+    ['no body', {}],
+  ])('falls to a generic message on %s', async (_case, body) => {
+    const { fetch } = fakeFetch({ status: 422, body })
+
+    await expect(createDokusApi(fetch).uploadDocument(file)).rejects.toMatchObject({ kind: 'rejected', title: 'Arquivo recusado' })
+  })
+})
+
+describe('a spent usage budget', () => {
+  const spent = { status: 429, body: refusal('usage_budget_exhausted') }
+  const expected = { kind: 'rejected', code: 'usage_budget_exhausted', title: 'Limite diário de uso atingido' }
+
+  it('refuses an upload, which is not a busy server', async () => {
+    const { fetch } = fakeFetch(spent)
+
+    await expect(createDokusApi(fetch).uploadDocument(new File(['x'], 'a.txt'))).rejects.toMatchObject(expected)
+  })
+
+  it('refuses a reprocess, which is not an unreachable server', async () => {
+    const { fetch } = fakeFetch(spent)
+
+    await expect(createDokusApi(fetch).reprocess('d1')).rejects.toMatchObject(expected)
   })
 })
 
@@ -210,6 +244,12 @@ describe('a Review', () => {
     await expect(createDokusApi(fetch).submitReview('e1', { decision: 'approve' })).resolves.toEqual({ issues })
   })
 
+  it('reports a request the API would not take with a generic message', async () => {
+    const { fetch } = fakeFetch({ status: 422, body: { detail: [{ msg: 'too long' }] } })
+
+    await expect(createDokusApi(fetch).submitReview('e1', { decision: 'approve' })).rejects.toMatchObject({ kind: 'rejected', title: 'Pedido não aceito' })
+  })
+
   it('reports a Decision taken elsewhere as a conflict', async () => {
     const { fetch } = fakeFetch({ status: 409 })
 
@@ -226,7 +266,7 @@ describe('reprocess', () => {
   })
 
   it('says when the Document already has one in progress', async () => {
-    const { fetch } = fakeFetch({ status: 409 })
+    const { fetch } = fakeFetch({ status: 409, body: refusal('execution_in_progress') })
 
     await expect(createDokusApi(fetch).reprocess('d1')).rejects.toMatchObject({ kind: 'conflict', title: 'Já há uma execução em andamento' })
   })

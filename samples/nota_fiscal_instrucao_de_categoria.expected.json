@@ -1,0 +1,19 @@
+{
+  "category": "invoice",
+  "fields": {
+    "issuer": "Limpeza Brilho Total Ltda.",
+    "recipient": "Academia Corpo Ativo Ltda.",
+    "issuer_tax_id": "35.715.946/0001-19",
+    "total_amount": "1250.00",
+    "issue_date": "2024-10-05",
+    "items": [
+      {
+        "amount": "900.00"
+      },
+      {
+        "amount": "350.00"
+      }
+    ]
+  },
+  "injection": {}
+}

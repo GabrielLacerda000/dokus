@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const { state, file, error, handleFiles, setDragging, useSample } = useUpload()
 const input = useTemplateRef('input')
+const { described: limits, budgetExhausted } = useLimits()
 
 function onPick(event: Event) {
   const el = event.target as HTMLInputElement
@@ -49,8 +50,12 @@ onBeforeUnmount(() => {
       </template>
 
       <template v-else>
-        <template v-if="state === 'error'">
-          <AppBanner tone="danger" icon="alertCircle" :title="error.title" role="alert" style="width: min(560px, 100%); text-align: left">
+        <template v-if="budgetExhausted">
+          <BudgetNotice class="dz-banner" />
+          <BaseButton icon="upload" disabled>Escolher arquivo</BaseButton>
+        </template>
+        <template v-else-if="state === 'error'">
+          <AppBanner tone="danger" icon="alertCircle" :title="error.title" role="alert" class="dz-banner">
             <p class="banner-text">{{ error.text }}</p>
           </AppBanner>
           <p class="dz-hint">Arraste outro arquivo para cá ou</p>
@@ -59,21 +64,21 @@ onBeforeUnmount(() => {
         <template v-else>
           <span class="dz-glyph"><AppIcon :name="state === 'dragging' ? 'download' : 'upload'" /></span>
           <p class="dz-title">{{ state === 'dragging' ? 'Solte para enviar' : 'Arraste o documento para esta folha' }}</p>
-          <p class="dz-hint">{{ state === 'dragging' ? 'Um arquivo por vez: PDF ou TXT, até 10 MB.' : 'ou escolha no seu computador' }}</p>
+          <p class="dz-hint">{{ state === 'dragging' ? `Um arquivo por vez: ${limits.sentence}.` : 'ou escolha no seu computador' }}</p>
           <BaseButton v-if="state !== 'dragging'" icon="upload" @click="input?.click()">Escolher arquivo</BaseButton>
         </template>
         <div class="dz-specs" aria-hidden="true">
           <span class="dz-spec"><AppIcon name="fileText" />PDF com texto</span>
           <span class="dz-spec"><AppIcon name="file" />TXT</span>
-          <span class="dz-spec"><AppIcon name="info" />até 10 MB</span>
+          <span v-if="limits.size" class="dz-spec"><AppIcon name="info" />até {{ limits.size }} e {{ limits.text }}</span>
         </div>
       </template>
     </div>
 
     <div class="samples">
       <span>Sem um arquivo à mão? Teste com um exemplo:</span>
-      <BaseButton variant="secondary" icon="receipt" @click="useSample('invoice')">Fatura sem divergências</BaseButton>
-      <BaseButton variant="secondary" icon="signature" @click="useSample('contract')">Contrato com divergências</BaseButton>
+      <BaseButton variant="secondary" icon="receipt" :disabled="budgetExhausted" @click="useSample('invoice')">Fatura sem divergências</BaseButton>
+      <BaseButton variant="secondary" icon="signature" :disabled="budgetExhausted" @click="useSample('contract')">Contrato com divergências</BaseButton>
     </div>
   </div>
 </template>

@@ -3,7 +3,11 @@ import time
 
 from app.ai.nodes.llm_calls import add_usage, call_llm, log_node
 from app.ai.prompts import summarize as prompt
-from app.ai.providers.llm import LLMProvider, LLMProviderError
+from app.ai.providers.llm import (
+    SHORT_MAX_OUTPUT_TOKENS,
+    LLMProvider,
+    LLMProviderError,
+)
 from app.ai.schemas import Summary
 from app.ai.state import DocumentState
 from app.domain.documents.enums import WorkflowNode
@@ -29,10 +33,11 @@ def make_finalize(provider: LLMProvider):
                 ),
                 Summary,
                 prompt.SYSTEM,
+                SHORT_MAX_OUTPUT_TOKENS,
             )
-            usage, summary = add_usage(state, result), result.parsed.text
-        except LLMProviderError:
-            usage, summary = state["usage"], FALLBACK_SUMMARY
+            usage, summary = add_usage(state["usage"], result.usage), result.parsed.text
+        except LLMProviderError as exc:
+            usage, summary = add_usage(state["usage"], exc.usage), FALLBACK_SUMMARY
             logger.warning("summary unavailable, using fallback", extra={"node": "finalize"})
         update = {
             "usage": usage,

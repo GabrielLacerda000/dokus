@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.middleware import RequestContextMiddleware
-from app.api.routes import documents, executions, health
+from app.api.routes import documents, executions, health, limits
 from app.core.config import Settings
 from app.core.logging import configure_logging
 from app.db.checkpointer import open_checkpointer
@@ -34,7 +34,9 @@ def create_app() -> FastAPI:
             async with open_checkpointer(settings) as checkpointer:
                 app.state.checkpointer = checkpointer
                 try:
-                    await fail_interrupted_executions(app.state.session_factory, checkpointer)
+                    await fail_interrupted_executions(
+                        app.state.session_factory, settings, checkpointer
+                    )
                 except Exception as exc:  # housekeeping: it must never block startup
                     logger.error(
                         "startup sweep failed",
@@ -47,6 +49,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Dokus", lifespan=lifespan)
     app.add_middleware(RequestContextMiddleware)
     app.include_router(health.router, prefix="/api")
+    app.include_router(limits.router, prefix="/api")
     app.include_router(documents.router, prefix="/api")
     app.include_router(executions.router, prefix="/api")
     return app

@@ -35,7 +35,9 @@ export function explainIssues(issues: Issue[]): Record<string, string> {
   return Object.fromEntries(Object.entries(byField).map(([field, texts]) => [field, [...texts].join(' ')]))
 }
 
-const FAILURES: [RegExp, string, string][] = [
+// The last entry is `false` for a failure that running again would only repeat.
+const FAILURES: [RegExp, string, string, false?][] = [
+  [/^LLMTruncatedError:/, 'A resposta do modelo ficou longa demais e foi cortada.', 'Se o documento for muito grande ou tiver muitos itens, divida-o e envie as partes.', false],
   [/429|RESOURCE_EXHAUSTED/, 'O limite de uso do provedor de IA foi atingido.', 'Espere alguns minutos e reprocesse. Se o limite diário acabou, só no dia seguinte.'],
   [/503|UNAVAILABLE/, 'O modelo de IA estava sobrecarregado.', 'Costuma passar em poucos minutos. Reprocesse o documento.'],
   [/timed out|Timeout/i, 'O processamento passou do tempo limite.', 'Reprocesse o documento. Se repetir, envie um documento menor.'],
@@ -50,5 +52,6 @@ export function explainFailure(error: string | undefined) {
   return {
     message: found?.[1] ?? 'O processamento falhou por um erro inesperado.',
     todo: found?.[2] ?? 'Reprocesse o documento. Se repetir, confira os logs do servidor.',
+    canRetry: found?.[3] ?? true,
   }
 }

@@ -6,16 +6,35 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, UploadFile
 
 from app.api.deps import get_document_service, get_scheduler
+from app.api.errors import refusal
 from app.api.scheduling import WorkflowScheduler
 from app.api.schemas import DocumentPage, DocumentRead, ExecutionRead
 from app.domain.documents.limits import IDEMPOTENCY_KEY_MAX_LENGTH
+from app.domain.errors import ErrorCode
 from app.repositories.documents import ActiveExecutionError
 from app.services.document_parsing import InvalidDocumentError, file_too_large
 from app.services.documents import DocumentService
+from app.services.usage_budget import UsageBudgetExhaustedError
 
 READ_CHUNK_BYTES = 64 * 1024
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
+
+
+def _refused_file(exc: InvalidDocumentError) -> HTTPException:
+    return refusal(exc.status_code, exc.code, exc.message, exc.params)
+
+
+def _budget_exhausted() -> HTTPException:
+    return refusal(
+        429,
+        ErrorCode.USAGE_BUDGET_EXHAUSTED,
+        "The daily usage budget is exhausted; try again later",
+    )
+
+
+def _document_not_found() -> HTTPException:
+    return refusal(404, ErrorCode.DOCUMENT_NOT_FOUND, "Document not found")
 
 
 async def read_limited(file: UploadFile, max_bytes: int) -> bytes:
@@ -25,7 +44,7 @@ async def read_limited(file: UploadFile, max_bytes: int) -> bytes:
     while chunk := await file.read(READ_CHUNK_BYTES):
         total += len(chunk)
         if total > max_bytes:
-            raise HTTPException(status_code=413, detail=file_too_large(max_bytes).message)
+            raise _refused_file(file_too_large(max_bytes))
         chunks.append(chunk)
     return b"".join(chunks)
 
@@ -52,7 +71,9 @@ async def upload_document(
             file.filename or "document", data, idempotency_key=idempotency_key
         )
     except InvalidDocumentError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        raise _refused_file(exc) from exc
+    except UsageBudgetExhaustedError as exc:
+        raise _budget_exhausted() from exc
     if created:
         scheduler.run(row.latest_execution_id)
     return DocumentRead.from_row(row)
@@ -68,7 +89,7 @@ def _decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
         created_at, document_id = base64.urlsafe_b64decode(cursor.encode()).decode().split("|")
         return datetime.fromisoformat(created_at), uuid.UUID(document_id)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail="Invalid cursor") from exc
+        raise refusal(422, ErrorCode.INVALID_CURSOR, "Invalid cursor") from exc
 
 
 @router.get("")
@@ -87,7 +108,7 @@ async def list_documents(
 async def get_document(document_id: uuid.UUID, service: Service) -> DocumentRead:
     row = await service.get(document_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Document not found")
+        raise _document_not_found()
     return DocumentRead.from_row(row)
 
 
@@ -97,11 +118,17 @@ async def reprocess_document(
 ) -> ExecutionRead:
     try:
         execution = await service.reprocess(document_id)
+    except InvalidDocumentError as exc:
+        raise _refused_file(exc) from exc
+    except UsageBudgetExhaustedError as exc:
+        raise _budget_exhausted() from exc
     except ActiveExecutionError as exc:
-        raise HTTPException(
-            status_code=409, detail="The document already has an execution in progress"
+        raise refusal(
+            409,
+            ErrorCode.EXECUTION_IN_PROGRESS,
+            "The document already has an execution in progress",
         ) from exc
     if execution is None:
-        raise HTTPException(status_code=404, detail="Document not found")
+        raise _document_not_found()
     scheduler.run(execution.id)
     return ExecutionRead.from_execution(execution, None)

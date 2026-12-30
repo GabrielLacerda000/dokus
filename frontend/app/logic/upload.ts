@@ -1,14 +1,18 @@
 // File checks and the submission behind the dropzone. No Nuxt imports.
+import { messageFor, type ErrorCode, type ErrorParams } from '../api/messages'
 import type { DocumentRecord } from '../../shared/types/documents'
-import { formatSize } from '../utils/format'
 import { asApiError, type Cell } from './common'
-
-const MAX_BYTES = 10 * 1024 * 1024
+import { rereadAfterRefusal } from './limits'
 
 export type UploadState = 'idle' | 'dragging' | 'uploading' | 'error'
 
 export interface UploadDeps {
   uploadDocument: (file: File) => Promise<DocumentRecord>
+  /** The server's file size limit; unknown when it could not be fetched. */
+  maxBytes: () => number | undefined
+  /** Whether the server is known to refuse new Executions for now. */
+  budgetExhausted: () => boolean
+  reloadLimits: () => unknown
   state: {
     state: Cell<UploadState>
     file: Cell<{ name: string, size?: number } | null>
@@ -19,17 +23,18 @@ export interface UploadDeps {
   failed: (error: { title: string, text: string }, name: string) => void
 }
 
-export function createUpload({ uploadDocument, state, accepted, failed }: UploadDeps) {
+export function createUpload({ uploadDocument, maxBytes, budgetExhausted, reloadLimits, state, accepted, failed }: UploadDeps) {
   const busy = () => state.state.value === 'uploading'
+  const notAcceptingFiles = () => busy() || budgetExhausted()
 
-  function fail(title: string, text: string) {
-    state.error.value = { title, text }
+  function fail(error: { title: string, text: string }) {
+    state.error.value = error
     state.state.value = 'error'
   }
 
   /** `read` produces the file to send; a sample has to be downloaded first. */
   async function send(name: string, read: () => Promise<File>) {
-    if (busy()) return
+    if (notAcceptingFiles()) return
     state.file.value = { name }
     state.state.value = 'uploading'
     try {
@@ -41,24 +46,28 @@ export function createUpload({ uploadDocument, state, accepted, failed }: Upload
     }
     catch (e) {
       const { title, text } = asApiError(e)
-      fail(title, text)
+      fail({ title, text })
       failed({ title, text }, name)
+      rereadAfterRefusal(e, reloadLimits)
     }
   }
 
+  const refuse = (code: ErrorCode, params: ErrorParams) => fail(messageFor(code, params))
+
   function handleFiles(list?: ArrayLike<File> | null) {
-    if (busy() || !list?.length) return
-    if (list.length > 1) return fail('Envie um arquivo por vez', `Você selecionou ${list.length} arquivos. O Dokus analisa um documento por execução.`)
+    if (notAcceptingFiles() || !list?.length) return
+    if (list.length > 1) return refuse('too_many_files', { count: list.length })
     const f = list[0]!
     const extension = (f.name.split('.').pop() ?? '').toLowerCase()
-    if (extension !== 'pdf' && extension !== 'txt') return fail('Formato não aceito', `“${f.name}” não é PDF nem TXT. Exporte o documento como PDF com texto selecionável ou como TXT.`)
-    if (f.size > MAX_BYTES) return fail('Arquivo acima do limite', `“${f.name}” tem ${formatSize(f.size)}. O limite é 10 MB; divida o documento ou reduza as imagens.`)
-    if (f.size === 0) return fail('Arquivo vazio', `“${f.name}” não tem conteúdo. Confira se o arquivo foi salvo corretamente.`)
+    if (extension !== 'pdf' && extension !== 'txt') return refuse('unsupported_file_type', { filename: f.name })
+    const limit = maxBytes()
+    if (limit !== undefined && f.size > limit) return refuse('file_too_large', { max_bytes: limit, filename: f.name, size: f.size })
+    if (f.size === 0) return refuse('empty_file', { filename: f.name })
     send(f.name, async () => f)
   }
 
   function setDragging(dragging: boolean) {
-    if (busy()) return
+    if (notAcceptingFiles()) return
     if (dragging) state.state.value = 'dragging'
     else if (state.state.value === 'dragging') state.state.value = 'idle'
   }

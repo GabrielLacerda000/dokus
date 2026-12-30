@@ -16,12 +16,16 @@ export function useUpload() {
   const error = ref({ title: '', text: '' })
   const { refresh } = useDocuments()
   const { toast } = useToasts()
+  const { limits, budgetExhausted, load: reloadLimits } = useLimits()
   let left = false
 
   onBeforeUnmount(() => { left = true })
 
   const { handleFiles, setDragging, send } = createUpload({
     uploadDocument: api.uploadDocument,
+    maxBytes: () => limits.value?.maxBytes,
+    budgetExhausted: () => budgetExhausted.value,
+    reloadLimits,
     state: { state, file, error },
     async accepted(doc) {
       toast({ tone: 'success', icon: 'check', title: 'Arquivo enviado', text: 'A execução começou. Você pode sair desta tela.' })
@@ -38,7 +42,7 @@ export function useUpload() {
     const { url, name, type } = SAMPLES[sample]
     send(name, async () => {
       const response = await fetch(url)
-      if (!response.ok) throw new ApiError('unavailable', 'Exemplo indisponível', 'Não foi possível carregar o arquivo de exemplo. Recarregue a página e tente de novo.')
+      if (!response.ok) throw new ApiError('unavailable', 'sample_unavailable')
       return new File([await response.blob()], name, { type })
     })
   }

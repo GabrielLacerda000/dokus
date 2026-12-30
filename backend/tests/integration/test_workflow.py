@@ -90,6 +90,16 @@ async def test_a_contract_runs_to_completed_with_fields_evidence_and_summary(cli
     assert result["summary"] == "Contrato de software entre Acme e Beta."
 
 
+async def test_each_llm_call_bounds_the_length_of_its_response(client, use_llm):
+    provider = use_llm(
+        Classification(category="contract"), contract_extraction(), Summary(text="ok")
+    )
+
+    await upload(client, "contrato.txt", CONTRACT_TEXT.encode())
+
+    assert provider.max_output_tokens == [1024, 16_384, 1024]
+
+
 async def test_document_status_reflects_the_latest_execution(client, use_llm):
     use_llm(Classification(category="contract"), contract_extraction(), Summary(text="ok"))
 

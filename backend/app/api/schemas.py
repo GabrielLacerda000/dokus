@@ -9,6 +9,12 @@ from app.models import Execution
 from app.repositories.documents import DocumentWithStatus
 
 
+class LimitsRead(BaseModel):
+    max_bytes: int
+    max_characters: int
+    budget_exhausted: bool  # no new Execution may start for now
+
+
 class DocumentPage(BaseModel):
     items: list["DocumentRead"]
     next_cursor: str | None

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { DocumentRecord, ExecutionResult } from '~~/shared/types/documents'
+import { messageFor } from '~/api/messages'
 
 const props = defineProps<{ doc: DocumentRecord, result: ExecutionResult }>()
 const { toast } = useToasts()
-const { busy, reprocess } = useReprocess()
+const { busy, budgetExhausted, reprocess } = useReprocess()
 
 async function copyJson() {
   try {
@@ -11,7 +12,7 @@ async function copyJson() {
     toast({ tone: 'success', icon: 'copy', title: 'JSON copiado', text: `Resultado de ${props.doc.filename}` })
   }
   catch {
-    toast({ tone: 'danger', icon: 'alertCircle', title: 'Não foi possível copiar', text: 'O navegador bloqueou a área de transferência nesta visualização.' })
+    toast({ tone: 'danger', icon: 'alertCircle', ...messageFor('clipboard_blocked') })
   }
 }
 </script>
@@ -19,7 +20,8 @@ async function copyJson() {
 <template>
   <div class="aside-actions">
     <BaseButton icon="copy" @click="copyJson">Copiar dados em JSON</BaseButton>
-    <BaseButton variant="secondary" icon="refresh" :loading="busy" :disabled="busy" @click="reprocess(doc.id)">Reprocessar documento</BaseButton>
+    <BaseButton variant="secondary" icon="refresh" :loading="busy" :disabled="busy || budgetExhausted" @click="reprocess(doc.id)">Reprocessar documento</BaseButton>
     <BaseButton :to="`/executions/${doc.executionId}`" variant="ghost" icon="clock">Ver execução</BaseButton>
+    <BudgetNotice />
   </div>
 </template>

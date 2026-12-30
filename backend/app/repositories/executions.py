@@ -1,12 +1,16 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import BigInteger, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.executions.schemas import ExecutionStatus, transition_status
+from app.domain.usage_budget import WindowUsage
 from app.models import Document, Execution
+
+# Any constant will do; it only has to be the same for every request that starts an Execution.
+BUDGET_LOCK_KEY = 0x646F6B7573  # "dokus"
 
 
 class ExecutionRepository:
@@ -73,11 +77,43 @@ class ExecutionRepository:
         )
         return list(result)
 
-    async def fail(self, execution: Execution, *, error: dict[str, str]) -> None:
+    async def lock_new_executions(self) -> None:
+        """Wait for the turn to start an Execution; the turn ends with the transaction."""
+        await self._session.execute(select(func.pg_advisory_xact_lock(BUDGET_LOCK_KEY)))
+
+    async def give_up_turn(self) -> None:
+        """End the turn without starting an Execution."""
+        await self._session.rollback()
+
+    async def usage_within(self, window: timedelta) -> WindowUsage:
+        """Tokens recorded and Executions in progress among those created within ``window``."""
+        tokens = [
+            func.coalesce(Execution.model_usage[key].astext.cast(BigInteger), 0)
+            for key in ("input_tokens", "output_tokens")
+        ]
+        active = [str(ExecutionStatus.PENDING), str(ExecutionStatus.RUNNING)]
+        result = await self._session.execute(
+            select(
+                func.coalesce(func.sum(tokens[0] + tokens[1]), 0),
+                func.count().filter(Execution.status.in_(active)),
+            ).where(Execution.created_at > func.now() - window)
+        )
+        recorded, in_progress = result.one()
+        return WindowUsage(int(recorded), in_progress)
+
+    async def fail(
+        self,
+        execution: Execution,
+        *,
+        error: dict[str, str],
+        model_usage: dict[str, Any] | None = None,
+    ) -> None:
         execution.status = transition_status(
             ExecutionStatus(execution.status), ExecutionStatus.FAILED
         )
         execution.final_report = {"error": error}
+        if model_usage is not None:
+            execution.model_usage = model_usage
         execution.completed_at = datetime.now(UTC)
         await self._session.commit()
 
