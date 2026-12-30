@@ -18,7 +18,10 @@ def make_classify_document(provider: LLMProvider):
             prompt.SYSTEM,
             SHORT_MAX_OUTPUT_TOKENS,
         )
-        update = {"document_type": result.parsed.category, "usage": add_usage(state, result)}
+        update = {
+            "document_type": result.parsed.category,
+            "usage": add_usage(state["usage"], result.usage),
+        }
         log_node(WorkflowNode.CLASSIFY_DOCUMENT, state, started, **update["usage"])
         return update
 

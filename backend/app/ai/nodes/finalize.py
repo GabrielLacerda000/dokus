@@ -35,9 +35,9 @@ def make_finalize(provider: LLMProvider):
                 prompt.SYSTEM,
                 SHORT_MAX_OUTPUT_TOKENS,
             )
-            usage, summary = add_usage(state, result), result.parsed.text
-        except LLMProviderError:
-            usage, summary = state["usage"], FALLBACK_SUMMARY
+            usage, summary = add_usage(state["usage"], result.usage), result.parsed.text
+        except LLMProviderError as exc:
+            usage, summary = add_usage(state["usage"], exc.usage), FALLBACK_SUMMARY
             logger.warning("summary unavailable, using fallback", extra={"node": "finalize"})
         update = {
             "usage": usage,

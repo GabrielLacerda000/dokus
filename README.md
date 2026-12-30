@@ -280,9 +280,9 @@ A missing `DATABASE_URL` stops the app at startup. A missing `LLM_API_KEY` or an
 
 ### Usage budget
 
-One cap for the whole app, so that an exposed instance cannot spend the API key without bound ([ADR 0009](docs/adr/0009-global-daily-usage-budget.md)). It counts the recorded tokens (input plus output) of the Executions created in the last 24 hours, plus 10,000 reserved for each one still `pending` or `running`. Once that reaches `DAILY_TOKEN_BUDGET`, upload and reprocessing answer `429`. Review decisions, `Idempotency-Key` repeats and reads keep working.
+One cap for the whole app, so that an exposed instance cannot spend the API key without bound ([ADR 0009](docs/adr/0009-global-daily-usage-budget.md)). It counts the recorded tokens (input plus output) of the Executions created in the last 24 hours, plus 35,000 reserved for each one still `pending` or `running`, about what the longest Document accepted spends. Once that reaches `DAILY_TOKEN_BUDGET`, upload and reprocessing answer `429`. Review decisions, `Idempotency-Key` repeats and reads keep working.
 
-It is approximate: the reservation is an estimate, simultaneous requests may both pass, and the tokens of a request that fails at the provider are never seen.
+Requests that start an Execution take turns at the check, so simultaneous ones cannot pass it together. It is still approximate: the reservation is an estimate, which a retry or a very long extraction exceeds, and a request that gets no response from the provider reports no tokens.
 
 ## API documentation
 
@@ -358,7 +358,7 @@ Rejected uploads:
 
 The upload screen states the two limits and, while `budget_exhausted` is `true`, disables upload, samples and reprocessing with an explanation. If the request fails it states no numbers and the server still validates the upload.
 
-Each model response is capped as well: 4,096 tokens for extraction and 1,024 for classification and for the summary. A truncated response counts as a provider error. Gemini thinking tokens count against this cap as well as the answer itself, and they are recorded as output tokens, since they are billed as output. No thinking level is set, so the model's default applies.
+Each model response is capped as well: 16,384 tokens for extraction (around 400 invoice items, an estimate) and 1,024 for classification and for the summary. A truncated response fails the Execution with `LLMTruncatedError`, except the summary, which falls back to a fixed text. Its tokens are still recorded. Gemini thinking tokens count against this cap as well as the answer itself, and they are recorded as output tokens, since they are billed as output. No thinking level is set, so the model's default applies.
 
 ### `GET /api/documents` and `GET /api/documents/{id}`
 
@@ -562,7 +562,7 @@ Short records of the choices that are hard to reverse or surprising:
 
 - **Background execution is in-process and not durable.** Processing uses FastAPI `BackgroundTasks`, which is not a job queue. If the process stops, an unfinished run is lost. The LangGraph checkpointer preserves graph state, but it does not reschedule the task: nothing restarts the run by itself.
 - **Interrupted Executions are marked failed, not rescheduled.** On startup, every Execution left `pending` or `running` is marked `failed` with the error type `interrupted`, so stored state stays honest. They are not retried; call `POST /api/documents/{id}/executions` to run a new Execution of the same Document. Executions in `awaiting_review` are left alone, because they are paused on purpose and can still be reviewed after a restart. A resume that was claimed but not finished when the process died is also marked `failed`.
-- **Some spent tokens are never seen.** A failed Execution records the tokens its checkpoint holds, but a request that fails at the provider (an error, a timeout, a truncated response) reports no usage, so its tokens are missing from the record.
+- **Some spent tokens are never seen.** A failed Execution records the tokens its checkpoint holds, including those of a response that arrived truncated or unreadable. A request that gets no response (an HTTP error, a network failure, a timeout) reports no usage, so whatever the provider billed for it is missing from the record.
 - **Scanned PDFs and OCR are out of scope.** Only PDFs with selectable text and TXT files are accepted; a scanned PDF is rejected with `422`. DOCX and images are not supported either.
 - **Gemini free-tier rate limits.** The provider retries transient errors (429, server errors, timeouts) twice, waiting as long as a `429` asks (up to 60 s) and longer on a `503` ([ADR 0007](docs/adr/0007-wait-out-llm-rate-limits.md)). Beyond that the Execution ends as `failed`, and the manual evaluation may stop partway through its samples.
 - Only the `gemini` provider exists; a wrong `LLM_PROVIDER` or missing key shows up when an Execution runs, not at startup.

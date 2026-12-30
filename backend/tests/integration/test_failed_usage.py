@@ -11,7 +11,7 @@ from app.ai.providers.fake import FakeLLMProvider
 from app.ai.providers.llm import LLMProviderError, TokenUsage
 from app.ai.schemas import Classification
 from tests.integration.test_observability import restart_and_read, seed_execution
-from tests.integration.test_workflow import CONTRACT_TEXT, upload
+from tests.integration.test_workflow import CONTRACT_TEXT, contract_extraction, upload
 
 pytestmark = pytest.mark.integration
 
@@ -56,6 +56,44 @@ async def test_a_run_that_fails_after_an_llm_call_records_what_it_spent(client):
 
     assert await status_of(client, execution_id) == "failed"
     assert await stored_usage(client, execution_id) == spent(client, 10, 2)
+
+
+DISCARDED = TokenUsage(input_tokens=20_000, output_tokens=4_000)
+
+
+async def test_a_discarded_response_counts_along_with_the_calls_before_it(client):
+    use_llm(
+        client,
+        Classification(category="contract"),
+        LLMProviderError("truncated", usage=DISCARDED),
+    )
+
+    execution_id = await upload_contract(client)
+
+    assert await status_of(client, execution_id) == "failed"
+    assert await stored_usage(client, execution_id) == spent(client, 20_010, 4_002)
+
+
+async def test_a_discarded_first_response_is_recorded(client):
+    use_llm(client, LLMProviderError("truncated", usage=DISCARDED))
+
+    execution_id = await upload_contract(client)
+
+    assert await stored_usage(client, execution_id) == spent(client, 20_000, 4_000)
+
+
+async def test_a_discarded_summary_counts_in_the_completed_execution(client):
+    use_llm(
+        client,
+        Classification(category="contract"),
+        contract_extraction(),
+        LLMProviderError("truncated", usage=DISCARDED),
+    )
+
+    execution_id = await upload_contract(client)
+
+    assert await status_of(client, execution_id) == "completed"
+    assert await stored_usage(client, execution_id) == spent(client, 20_020, 4_004)
 
 
 async def test_a_run_that_fails_before_any_llm_call_records_no_spend(client):

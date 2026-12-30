@@ -12,7 +12,7 @@ from app.repositories.documents import (
 )
 from app.services.document_parsing import parse_document
 from app.services.storage import FileStorage
-from app.services.usage_budget import UsageBudget
+from app.services.usage_budget import UsageBudget, UsageBudgetExhaustedError
 
 
 def _new_execution(document_id: uuid.UUID) -> Execution:
@@ -55,6 +55,20 @@ class DocumentService:
             existing = await self._repository.get_by_idempotency_key(idempotency_key)
             if existing is not None:
                 return existing, False
+        try:
+            return await self._create(filename, data, idempotency_key)
+        except UsageBudgetExhaustedError:
+            # A concurrent request with the same key may have just taken what was left.
+            if idempotency_key is not None:
+                existing = await self._repository.get_by_idempotency_key(idempotency_key)
+                if existing is not None:
+                    return existing, False
+            raise
+
+    async def _create(
+        self, filename: str, data: bytes, idempotency_key: str | None
+    ) -> tuple[DocumentWithStatus, bool]:
+        # Asked again by ``claim``; asked first so that a spent budget costs no parsing.
         await self._budget.require_available()
         # pypdf and disk IO are synchronous: keep them off the event loop.
         parsed = await asyncio.to_thread(
@@ -71,6 +85,7 @@ class DocumentService:
         )
         execution = _new_execution(document_id)
         try:
+            await self._budget.claim()
             await self._repository.add(document, execution)
         except DuplicateIdempotencyKeyError:
             # A concurrent request with the same key committed first.
@@ -94,6 +109,7 @@ class DocumentService:
         await self._budget.require_available()
         await self._check_stored_file(row.document.file_path)
         execution = _new_execution(document_id)
+        await self._budget.claim()
         await self._repository.add_execution(execution)
         return execution
 

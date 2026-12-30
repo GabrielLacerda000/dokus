@@ -13,6 +13,7 @@ from app.ai.providers.llm import (
     MAX_OUTPUT_TOKENS,
     LLMProviderError,
     LLMResult,
+    LLMTruncatedError,
     TokenUsage,
 )
 
@@ -96,12 +97,7 @@ class GeminiProvider:
             max_output_tokens=max_output_tokens,
         )
         response = self._call_with_retries(prompt, config)
-        if _is_truncated(response):
-            raise LLMProviderError(f"Gemini response truncated at {max_output_tokens} tokens")
-
-        parsed = response.parsed
-        if not isinstance(parsed, schema):
-            raise LLMProviderError(f"Gemini output could not be parsed into {schema.__name__}")
+        # Read before the response is judged: a discarded one is billed all the same.
         meta = response.usage_metadata
         # Thinking tokens are billed as output, and the Usage budget counts what is billed.
         usage = TokenUsage(
@@ -109,6 +105,15 @@ class GeminiProvider:
             output_tokens=(getattr(meta, "candidates_token_count", None) or 0)
             + (getattr(meta, "thoughts_token_count", None) or 0),
         )
+        if _is_truncated(response):
+            raise LLMTruncatedError(
+                f"Gemini response truncated at {max_output_tokens} tokens", usage=usage
+            )
+        parsed = response.parsed
+        if not isinstance(parsed, schema):
+            raise LLMProviderError(
+                f"Gemini output could not be parsed into {schema.__name__}", usage=usage
+            )
         return LLMResult(parsed=parsed, usage=usage)
 
     def _call_with_retries(self, prompt: str, config: types.GenerateContentConfig) -> Any:

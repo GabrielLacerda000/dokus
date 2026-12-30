@@ -33,7 +33,7 @@ from google.genai import errors as genai_errors  # noqa: E402
 from google.genai import types as genai_types  # noqa: E402
 
 from app.ai.providers.gemini import GeminiProvider  # noqa: E402
-from app.ai.providers.llm import LLMProviderError  # noqa: E402
+from app.ai.providers.llm import LLMProviderError, LLMTruncatedError  # noqa: E402
 
 
 class StubGenAIClient:
@@ -201,7 +201,7 @@ def test_gemini_caps_the_length_of_the_response():
     provider.generate_structured("p", Invoice, max_output_tokens=1024)
     provider.generate_structured("p", Invoice)
 
-    assert [r["config"].max_output_tokens for r in client.requests] == [1024, 4096]
+    assert [r["config"].max_output_tokens for r in client.requests] == [1024, 16_384]
 
 
 @pytest.mark.parametrize("parsed", [None, Invoice(total=1.0)])
@@ -210,10 +210,23 @@ def test_gemini_raises_provider_error_when_the_response_is_truncated(parsed):
     response.candidates = [SimpleNamespace(finish_reason=genai_types.FinishReason.MAX_TOKENS)]
     provider, client = make_gemini([response])
 
-    with pytest.raises(LLMProviderError, match="truncated"):
+    with pytest.raises(LLMTruncatedError, match="truncated"):
         provider.generate_structured("p", Invoice)
 
     assert len(client.requests) == 1
+
+
+@pytest.mark.parametrize("truncated", [True, False], ids=["truncated", "not parseable"])
+def test_gemini_reports_what_a_discarded_response_spent(truncated):
+    response = gemini_response(None, prompt_tokens=1000, output_tokens=90, thought_tokens=10)
+    if truncated:
+        response.candidates = [SimpleNamespace(finish_reason=genai_types.FinishReason.MAX_TOKENS)]
+    provider, _ = make_gemini([response])
+
+    with pytest.raises(LLMProviderError) as raised:
+        provider.generate_structured("p", Invoice)
+
+    assert raised.value.usage == TokenUsage(input_tokens=1000, output_tokens=100)
 
 
 # --- Selection by configuration ---

@@ -9,6 +9,9 @@ from app.domain.executions.schemas import ExecutionStatus, transition_status
 from app.domain.usage_budget import WindowUsage
 from app.models import Document, Execution
 
+# Any constant will do; it only has to be the same for every request that starts an Execution.
+BUDGET_LOCK_KEY = 0x646F6B7573  # "dokus"
+
 
 class ExecutionRepository:
     def __init__(self, session: AsyncSession) -> None:
@@ -73,6 +76,10 @@ class ExecutionRepository:
             select(Execution).where(Execution.status.in_([str(s) for s in statuses]))
         )
         return list(result)
+
+    async def lock_new_executions(self) -> None:
+        """Wait for the turn to start an Execution; the turn ends with the transaction."""
+        await self._session.execute(select(func.pg_advisory_xact_lock(BUDGET_LOCK_KEY)))
 
     async def usage_within(self, window: timedelta) -> WindowUsage:
         """Tokens recorded and Executions in progress among those created within ``window``."""

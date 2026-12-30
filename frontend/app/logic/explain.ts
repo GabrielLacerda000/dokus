@@ -36,6 +36,7 @@ export function explainIssues(issues: Issue[]): Record<string, string> {
 }
 
 const FAILURES: [RegExp, string, string][] = [
+  [/^LLMTruncatedError:/, 'A resposta do modelo ficou longa demais e foi cortada.', 'Se o documento for muito grande ou tiver muitos itens, divida-o e envie as partes.'],
   [/429|RESOURCE_EXHAUSTED/, 'O limite de uso do provedor de IA foi atingido.', 'Espere alguns minutos e reprocesse. Se o limite diário acabou, só no dia seguinte.'],
   [/503|UNAVAILABLE/, 'O modelo de IA estava sobrecarregado.', 'Costuma passar em poucos minutos. Reprocesse o documento.'],
   [/timed out|Timeout/i, 'O processamento passou do tempo limite.', 'Reprocesse o documento. Se repetir, envie um documento menor.'],

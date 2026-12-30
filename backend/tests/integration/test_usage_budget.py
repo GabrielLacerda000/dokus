@@ -1,11 +1,13 @@
 """The Usage budget stops new Executions once the last 24 hours' tokens reach it (ADR 0009)."""
 
+import asyncio
 import json
 import uuid
 
 import pytest
 from sqlalchemy import text
 
+from app.api.scheduling import WorkflowScheduler
 from tests.integration.test_workflow import CONTRACT_TEXT
 
 pytestmark = pytest.mark.integration
@@ -94,14 +96,54 @@ async def test_reprocessing_is_refused_once_the_budget_is_spent(client):
 
 
 @pytest.mark.parametrize("status", ["pending", "running"])
-async def test_each_execution_in_progress_reserves_10_000_tokens(client, status):
+async def test_each_execution_in_progress_reserves_35_000_tokens(client, status):
     await seed(client, status)
     await seed(client, status)
 
-    set_budget(client, 20_001)
+    set_budget(client, 70_001)
     assert (await client.get("/api/limits")).json()["budget_exhausted"] is False
-    set_budget(client, 20_000)
+    set_budget(client, 70_000)
     assert (await client.get("/api/limits")).json()["budget_exhausted"] is True
+
+
+@pytest.fixture
+def queue_only(monkeypatch):
+    """Accepted Executions stay ``pending``, holding their reservation."""
+    monkeypatch.setattr(WorkflowScheduler, "run", lambda self, execution_id: None)
+
+
+async def test_simultaneous_uploads_cannot_pass_the_budget_together(
+    client, storage_dir, queue_only
+):
+    set_budget(client, 70_000)  # room for two reservations
+
+    responses = await asyncio.gather(*(send(client) for _ in range(20)))
+
+    assert sorted(r.status_code for r in responses) == [202] * 2 + [429] * 18
+    assert await document_count(client) == 2
+    assert len([path for path in storage_dir.rglob("*") if path.is_file()]) == 2
+
+
+async def test_simultaneous_reprocessing_cannot_pass_the_budget_together(client, queue_only):
+    set_budget(client, 70_000)
+    documents = [await seed(client, "failed") for _ in range(20)]
+
+    responses = await asyncio.gather(
+        *(client.post(f"/api/documents/{document}/executions") for document in documents)
+    )
+
+    assert sorted(r.status_code for r in responses) == [202] * 2 + [429] * 18
+
+
+async def test_simultaneous_repeats_of_one_key_all_get_its_document(client, queue_only):
+    set_budget(client, 35_000)  # the first of them takes all of it
+
+    responses = await asyncio.gather(
+        *(send(client, **{"Idempotency-Key": "same"}) for _ in range(10))
+    )
+
+    assert [r.status_code for r in responses] == [202] * 10
+    assert len({r.json()["id"] for r in responses}) == 1
 
 
 async def test_an_execution_awaiting_review_reserves_nothing(client):
@@ -148,3 +190,14 @@ async def test_reads_keep_working(client):
     assert (await client.get("/api/documents")).status_code == 200
     document = (await client.get(f"/api/documents/{document_id}")).json()
     assert (await client.get(f"/api/executions/{document['execution_id']}")).status_code == 200
+
+
+async def test_the_window_of_the_budget_is_indexed(client):
+    async with client._transport.app.state.engine.connect() as conn:
+        indexes = await conn.scalars(
+            text(
+                "SELECT indexdef FROM pg_indexes "
+                "WHERE schemaname = current_schema() AND tablename = 'executions'"
+            )
+        )
+    assert any(index.endswith("(created_at)") for index in indexes)

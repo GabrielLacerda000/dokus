@@ -5,7 +5,8 @@ from typing import NamedTuple
 
 WINDOW = timedelta(hours=24)
 # Stands for what a pending or running Execution will spend, unknown until it stops.
-RESERVED_TOKENS_PER_EXECUTION = 10_000
+# About what the longest Document accepted spends: it is read to classify it and to extract it.
+RESERVED_TOKENS_PER_EXECUTION = 35_000
 
 
 class WindowUsage(NamedTuple):

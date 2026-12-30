@@ -83,6 +83,7 @@ describe('explanations', () => {
     ['LLMProviderError: Gemini request failed after 3 attempts: 503 UNAVAILABLE', 'sobrecarregado'],
     ['LLMProviderError: Gemini request failed after 3 attempts: 429 RESOURCE_EXHAUSTED', 'limite de uso'],
     ['ExecutionTimeoutError: the execution timed out after 1200s', 'tempo limite'],
+    ['LLMTruncatedError: Gemini response truncated at 16384 tokens', 'longa demais'],
     ['interrupted: the process stopped before the execution finished', 'servidor parou'],
     ['LLMProviderError: Gemini request failed: 404 NOT_FOUND. model not found', 'não está configurado'],
     ['KeyError: the workflow failed unexpectedly', 'erro inesperado'],
