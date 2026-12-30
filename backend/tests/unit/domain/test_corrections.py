@@ -32,3 +32,32 @@ def test_quotes_for_the_entries_of_a_list_back_the_list_field():
 
     assert [item.field for item in evidence] == ["items", "items"]
     assert [issue for issue in issues if issue.field.startswith("items")] == []
+
+
+def test_a_corrected_adjustment_needs_no_evidence():
+    pages = ["Acme Ltda\nBeta SA\n11.222.333/0001-81\n10/03/2024\nItem ... 1.000,00\n1.300,00"]
+    data = {
+        "issuer": "Acme Ltda",
+        "recipient": "Beta SA",
+        "issuer_tax_id": "11.222.333/0001-81",
+        "total_amount": "1300.00",
+        "issue_date": "2024-03-10",
+        "items": [{"description": "Item", "amount": "1000.00"}],
+        "shipping": "300.00",
+    }
+    quotes = {
+        "issuer": "Acme Ltda",
+        "recipient": "Beta SA",
+        "issuer_tax_id": "11.222.333/0001-81",
+        "total_amount": "1.300,00",
+        "issue_date": "10/03/2024",
+        "items": "Item ... 1.000,00",
+        "shipping": "1.300,00",
+    }
+    evidence = [Evidence(field=name, quote=quote, page=1) for name, quote in quotes.items()]
+
+    result = apply_corrections(
+        DocumentCategory.INVOICE, data, evidence, pages, {"shipping": "300.00"}
+    )
+
+    assert result.issues == []

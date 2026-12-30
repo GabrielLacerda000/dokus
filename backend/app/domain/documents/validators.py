@@ -7,7 +7,11 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.domain.documents.enums import DocumentCategory, FieldKind
-from app.domain.documents.grounding import quotes_state_value
+from app.domain.documents.grounding import (
+    ADJUSTMENT_WORDS,
+    page_names_adjustment,
+    quotes_state_value,
+)
 from app.domain.documents.schemas import Evidence, Issue, field_kinds
 
 
@@ -181,7 +185,7 @@ def _check_evidence(
     """
     issues: list[Issue] = []
     populated = {name for name, value in data.items() if not _is_blank(value)}
-    found: dict[str, list[str]] = {}  # quotes that are really on their page, per field
+    found: dict[str, list[Evidence]] = {}  # quotes that are really on their page, per field
     for item in evidence:
         if item.field not in populated:
             issues.append(
@@ -207,13 +211,29 @@ def _check_evidence(
                 )
             )
         else:
-            found.setdefault(item.field, []).append(item.quote)
-    for name, quotes in found.items():
-        if not quotes_state_value(kinds[name], data[name], quotes):
+            found.setdefault(item.field, []).append(item)
+    for name, items in found.items():
+        if not quotes_state_value(kinds[name], data[name], [item.quote for item in items]):
             issues.append(
                 Issue(
                     field=name,
                     reason="evidence quote does not state the extracted value",
+                    extracted_value=data[name],
+                )
+            )
+        elif name in ADJUSTMENT_WORDS and not any(
+            page_names_adjustment(
+                name,
+                data[name],
+                pages[page - 1],
+                [item.quote for item in found.get("items", []) if item.page == page],
+            )
+            for page in {item.page for item in items}
+        ):
+            issues.append(
+                Issue(
+                    field=name,
+                    reason="no line on the cited page names this value as this adjustment",
                     extracted_value=data[name],
                 )
             )

@@ -107,6 +107,41 @@ def _states_name(value: Any, quotes: Sequence[str]) -> bool:
     return any(name in f" {_words(quote)} " for quote in quotes)
 
 
+# The words that let a line name an amount as each Adjustment of an invoice. "taxa" is left
+# out on purpose: an omitted "Taxa de instalação" item could otherwise close the total.
+ADJUSTMENT_WORDS = {
+    "discount": {"desconto", "abatimento"},
+    "shipping": {"frete", "entrega", "transporte"},
+    "additional_taxes": {"imposto", "tributo", "ipi", "icms", "iss"},
+}
+
+
+def _lines_without(page: str, quotes: Sequence[str]) -> list[str]:
+    """The lines of ``page`` that no quote of ``quotes`` touches, spacing and case aside."""
+    lines = [line for raw in page.splitlines() if (line := " ".join(raw.split()))]
+    text = " ".join(lines).casefold()
+    quoted = [" ".join(quote.split()).casefold() for quote in quotes]
+    spans = [
+        match.span() for quote in quoted if quote for match in re.finditer(re.escape(quote), text)
+    ]
+    free = []
+    start = 0
+    for line in lines:
+        end = start + len(line.casefold())
+        if not any(begin < end and start < stop for begin, stop in spans):
+            free.append(line)
+        start = end + 1
+    return free
+
+
+def page_names_adjustment(field: str, value: Any, page: str, item_quotes: Sequence[str]) -> bool:
+    """True if one line of ``page``, not the line of an item, names ``value`` as ``field``."""
+    return any(
+        ADJUSTMENT_WORDS[field] & set(_words(line).split()) and _states_amount(value, [line])
+        for line in _lines_without(page, item_quotes)
+    )
+
+
 def quotes_state_value(kind: FieldKind, value: Any, quotes: Sequence[str]) -> bool:
     """True if ``quotes`` (all for one field) state ``value``, or its kind is not comparable."""
     match kind:
