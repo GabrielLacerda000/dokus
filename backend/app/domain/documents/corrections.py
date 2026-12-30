@@ -9,23 +9,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from app.domain.documents.enums import DocumentCategory
 from app.domain.documents.schemas import (
-    CommercialProposalData,
-    ContractData,
+    CATEGORY_SCHEMAS,
     Evidence,
-    InvoiceData,
     Issue,
 )
 from app.domain.documents.validators import validate_extraction
-
-_MODELS: dict[DocumentCategory, type[BaseModel]] = {
-    DocumentCategory.CONTRACT: ContractData,
-    DocumentCategory.INVOICE: InvoiceData,
-    DocumentCategory.COMMERCIAL_PROPOSAL: CommercialProposalData,
-}
 
 
 @dataclass(frozen=True)
@@ -45,7 +37,7 @@ def apply_corrections(
     corrections: dict[str, Any],
 ) -> CorrectionResult:
     """Merge ``corrections`` over ``data`` and re-run every deterministic rule."""
-    model = _MODELS.get(category)
+    model = CATEGORY_SCHEMAS.get(category)
     if model is None:
         issues = [
             Issue(field=name, reason="this category has no fields to correct")

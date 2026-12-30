@@ -6,9 +6,9 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from app.domain.documents.enums import DocumentCategory
-from app.domain.documents.grounding import quotes_state_value
-from app.domain.documents.schemas import Evidence, Issue
+from app.domain.documents.enums import DocumentCategory, FieldKind
+from app.domain.documents.grounding import page_names_adjustment, quotes_state_value
+from app.domain.documents.schemas import ADJUSTMENTS, Evidence, Issue, field_kinds
 
 
 def _digits(value: str) -> str:
@@ -62,23 +62,6 @@ _REQUIRED: dict[DocumentCategory, tuple[str, ...]] = {
     DocumentCategory.COMMERCIAL_PROPOSAL: ("company", "services", "expiration_date"),
 }
 
-_DATE_FIELDS: dict[DocumentCategory, tuple[str, ...]] = {
-    DocumentCategory.CONTRACT: ("start_date", "end_date"),
-    DocumentCategory.INVOICE: ("issue_date",),
-    DocumentCategory.COMMERCIAL_PROPOSAL: ("document_date", "expiration_date"),
-}
-
-_AMOUNT_FIELDS: dict[DocumentCategory, tuple[str, ...]] = {
-    DocumentCategory.CONTRACT: ("total_amount",),
-    DocumentCategory.INVOICE: ("total_amount", "discount", "shipping", "additional_taxes"),
-    DocumentCategory.COMMERCIAL_PROPOSAL: ("total_price",),
-}
-
-_ITEM_LIST_FIELD: dict[DocumentCategory, str] = {
-    DocumentCategory.INVOICE: "items",
-    DocumentCategory.COMMERCIAL_PROPOSAL: "services",
-}
-
 
 def _is_blank(value: Any) -> bool:
     if value is None:
@@ -122,12 +105,12 @@ def _check_amount(field: str, value: Any) -> Issue | None:
     return None
 
 
-def _check_tax_id(value: Any) -> Issue | None:
+def _check_tax_id(field: str, value: Any) -> Issue | None:
     text = str(value)
     if is_valid_cpf(text) or is_valid_cnpj(text):
         return None
     return Issue(
-        field="issuer_tax_id",
+        field=field,
         reason="not a valid CNPJ or CPF (check digits do not match)",
         extracted_value=value,
     )
@@ -140,7 +123,7 @@ def _check_total(data: dict[str, Any]) -> Issue | None:
     if total is None or not amounts or any(a is None for a in amounts):
         return None
     expected = sum(amounts, Decimal(0))
-    for field, sign in (("discount", -1), ("shipping", 1), ("additional_taxes", 1)):
+    for field, (sign, _) in ADJUSTMENTS.items():
         if data.get(field) is None:
             continue
         adjustment = _parse_amount(data[field])
@@ -184,7 +167,28 @@ def _check_cross_fields(category: DocumentCategory, data: dict[str, Any]) -> lis
     return issues
 
 
+def _is_adjustment_named(
+    field: str,
+    value: Any,
+    entries: Sequence[Evidence],
+    item_entries: Sequence[Evidence],
+    pages: Sequence[str],
+) -> bool:
+    """True if a cited page names ``value`` as ``field``, on a line its own quote touches."""
+    return any(
+        page_names_adjustment(
+            field,
+            value,
+            pages[page - 1],
+            [entry.quote for entry in entries if entry.page == page],
+            [entry.quote for entry in item_entries if entry.page == page],
+        )
+        for page in {entry.page for entry in entries}
+    )
+
+
 def _check_evidence(
+    kinds: dict[str, FieldKind],
     data: dict[str, Any],
     evidence: Sequence[Evidence],
     pages: Sequence[str],
@@ -197,7 +201,7 @@ def _check_evidence(
     """
     issues: list[Issue] = []
     populated = {name for name, value in data.items() if not _is_blank(value)}
-    found: dict[str, list[str]] = {}  # quotes that are really on their page, per field
+    found: dict[str, list[Evidence]] = {}  # quotes that are really on their page, per field
     for item in evidence:
         if item.field not in populated:
             issues.append(
@@ -223,16 +227,17 @@ def _check_evidence(
                 )
             )
         else:
-            found.setdefault(item.field, []).append(item.quote)
-    for name, quotes in found.items():
-        if not quotes_state_value(name, data[name], quotes):
-            issues.append(
-                Issue(
-                    field=name,
-                    reason="evidence quote does not state the extracted value",
-                    extracted_value=data[name],
-                )
-            )
+            found.setdefault(item.field, []).append(item)
+    for name, entries in found.items():
+        if not quotes_state_value(kinds[name], data[name], [entry.quote for entry in entries]):
+            reason = "evidence quote does not state the extracted value"
+        elif name in ADJUSTMENTS and not _is_adjustment_named(
+            name, data[name], entries, found.get("items", []), pages
+        ):
+            reason = "no line on the cited page names this value as this adjustment"
+        else:
+            continue
+        issues.append(Issue(field=name, reason=reason, extracted_value=data[name]))
     backed = {item.field for item in evidence}
     for name in sorted(populated - backed - set(human_fields)):
         issues.append(
@@ -258,31 +263,31 @@ def validate_extraction(
         if _is_blank(data.get(field)):
             issues.append(Issue(field=field, reason="required field is missing"))
 
-    for field in _DATE_FIELDS[category]:
+    kinds = field_kinds(category)
+    for field, kind in kinds.items():
         value = data.get(field)
-        if not _is_blank(value) and _parse_date(value) is None:
-            issues.append(
-                Issue(
-                    field=field,
-                    reason="not a valid date (expected YYYY-MM-DD)",
-                    extracted_value=value,
+        if kind is FieldKind.DATE:
+            if not _is_blank(value) and _parse_date(value) is None:
+                issues.append(
+                    Issue(
+                        field=field,
+                        reason="not a valid date (expected YYYY-MM-DD)",
+                        extracted_value=value,
+                    )
                 )
-            )
-
-    for field in _AMOUNT_FIELDS[category]:
-        if data.get(field) is not None and (issue := _check_amount(field, data[field])):
-            issues.append(issue)
-
-    for item in data.get(_ITEM_LIST_FIELD.get(category, ""), None) or []:
-        if item.get("amount") is not None and (
-            issue := _check_amount("items.amount", item["amount"])
-        ):
-            issues.append(issue)
-
-    if category is DocumentCategory.INVOICE and not _is_blank(data.get("issuer_tax_id")):
-        if issue := _check_tax_id(data["issuer_tax_id"]):
-            issues.append(issue)
+        elif kind is FieldKind.AMOUNT:
+            if value is not None and (issue := _check_amount(field, value)):
+                issues.append(issue)
+        elif kind is FieldKind.ITEMS:
+            for item in value or []:
+                if item.get("amount") is not None and (
+                    issue := _check_amount("items.amount", item["amount"])
+                ):
+                    issues.append(issue)
+        elif kind is FieldKind.TAX_ID:
+            if not _is_blank(value) and (issue := _check_tax_id(field, value)):
+                issues.append(issue)
 
     issues += _check_cross_fields(category, data)
-    issues += _check_evidence(data, evidence, pages, human_fields)
+    issues += _check_evidence(kinds, data, evidence, pages, human_fields)
     return issues

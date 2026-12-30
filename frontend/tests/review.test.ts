@@ -73,6 +73,12 @@ describe('explanations', () => {
     expect(found.items).toContain('página 2')
   })
 
+  it('explains an adjustment the document does not name', () => {
+    const found = explainIssues([{ field: 'shipping', reason: 'no line on the cited page names this value as this adjustment' }])
+
+    expect(found.shipping).toContain('desconto, frete ou imposto')
+  })
+
   it.each([
     ['LLMProviderError: Gemini request failed after 3 attempts: 503 UNAVAILABLE', 'sobrecarregado'],
     ['LLMProviderError: Gemini request failed after 3 attempts: 429 RESOURCE_EXHAUSTED', 'limite de uso'],

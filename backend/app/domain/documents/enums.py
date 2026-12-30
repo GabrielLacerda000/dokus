@@ -8,6 +8,18 @@ class DocumentCategory(StrEnum):
     UNKNOWN = "unknown"
 
 
+class FieldKind(StrEnum):
+    """What an extracted field holds, which decides how it is checked."""
+
+    AMOUNT = "amount"
+    DATE = "date"
+    TAX_ID = "tax_id"
+    NAME = "name"
+    NAME_LIST = "name_list"
+    ITEMS = "items"
+    TEXT = "text"  # free text, not compared with its quote
+
+
 class ValidationRoute(StrEnum):
     """Next workflow node after validation; values match the graph node names."""
 

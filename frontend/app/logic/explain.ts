@@ -11,6 +11,7 @@ const REASONS: [RegExp, (match: RegExpExecArray) => string][] = [
   [/^end date must be after start date/, () => 'A data final precisa ser posterior ao início da vigência.'],
   [/^expiration date must be after/, () => 'A validade precisa ser posterior à data da proposta.'],
   [/^total does not equal the sum/, () => 'O total não bate com os itens, menos o desconto, mais frete e impostos.'],
+  [/^no line on the cited page names/, () => 'O documento não identifica este valor como desconto, frete ou imposto numa linha própria. Confira no original.'],
   [/^evidence refers to a field that is not/, () => 'A IA citou um trecho para um valor que não extraiu.'],
   [/^evidence cites page (\d+)/, m => `A IA citou a página ${m[1]}, que não existe. Confira o valor no original.`],
   [/^evidence quote not found on page (\d+)/, m => `O trecho citado pela IA não está na página ${m[1]}. Confira o valor no original.`],

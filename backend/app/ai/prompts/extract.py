@@ -2,6 +2,8 @@ import json
 from typing import Any
 
 from app.ai.prompts.common import UNTRUSTED_CONTENT, delimit, render_pages
+from app.domain.documents.enums import DocumentCategory
+from app.domain.documents.schemas import field_kinds
 
 SYSTEM = (
     "You extract structured data from a document. Only use information present in the "
@@ -14,15 +16,13 @@ SYSTEM = (
     "entry per element, under the field name. " + UNTRUSTED_CONTENT
 )
 
-_FIELDS = {
-    "contract": "parties, subject, total_amount, start_date, end_date, duration",
-    "invoice": (
-        "issuer, recipient, issuer_tax_id, total_amount, issue_date, items, discount, shipping, "
-        "additional_taxes. discount and shipping are amounts stated apart from the items; "
+# Guidance that goes after the field names of a category.
+_NOTES = {
+    DocumentCategory.INVOICE: (
+        ". discount and shipping are amounts stated apart from the items; "
         "additional_taxes is only tax added on top of the item prices, never tax already "
         "included in them. Do not repeat in these a charge that is already one of the items"
     ),
-    "commercial_proposal": "company, services, total_price, document_date, expiration_date",
 }
 
 
@@ -30,9 +30,11 @@ def build_prompt(
     category: str, pages: list[str], issues: list[dict[str, Any]] | None = None
 ) -> str:
     """``issues`` are those of the previous attempt, so a retry knows what to look at again."""
+    document_category = DocumentCategory(category)
+    fields = ", ".join(field_kinds(document_category)) + _NOTES.get(document_category, "")
     prompt = (
         f"The document is a {category.replace('_', ' ')}. "
-        f"Extract these fields: {_FIELDS[category]}.\n\n{render_pages(pages)}"
+        f"Extract these fields: {fields}.\n\n{render_pages(pages)}"
     )
     if not issues:
         return prompt

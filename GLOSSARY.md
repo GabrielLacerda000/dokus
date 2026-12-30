@@ -22,9 +22,17 @@ _Avoid_: Job, run, workflow instance
 The structured field values pulled from a Document according to its Document category.
 _Avoid_: Parsing result
 
+**Adjustment**:
+An amount an invoice states apart from its items that accounts for the difference between their sum and the total: a discount, shipping, or tax charged on top. A charge already listed as an item is not an Adjustment.
+_Avoid_: Extra, surcharge
+
 **Evidence**:
 For one extracted field, the literal quote from the Document and the page it came from.
 _Avoid_: Source, citation, reference
+
+**Unverified field**:
+An extracted field holding free text that cannot be checked against its Evidence, such as a contract's subject. It reports what the Document says, never an established fact. A Correction makes it verified.
+_Avoid_: Free field, untrusted field
 
 **Issue**:
 A field that failed deterministic validation, with the reason and the value that was extracted.
