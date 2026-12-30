@@ -503,13 +503,24 @@ pnpm build
 uv run python -m app.evals
 ```
 
-This runs the workflow over the synthetic documents in [`samples/`](samples/README.md) and writes a Markdown report to `evals/reports/` (git-ignored). Options: `--samples-dir` and `--output-dir`.
+This runs the workflow over the synthetic documents in [`samples/`](samples/README.md) and writes a Markdown report to `evals/reports/` (git-ignored). Options: `--samples-dir`, `--output-dir`, `--baseline` and `--save-baseline`.
 
 - It is **manual and never part of pytest or CI**.
 - It uses the **real LLM provider** from your `.env` (`LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`), so it spends API quota; the Gemini free tier has rate limits and a run over all samples can hit them.
 - It runs the graph directly, without the API or the database, using an in-memory checkpointer. Documents that would go to human review simply stay paused with their Issues recorded.
 - The 12 samples are synthetic Brazilian-Portuguese documents (no real data): contracts, invoices, proposals, `unknown` documents, and "trap" documents with deliberate inconsistencies (an invalid CNPJ, inverted dates). Each has an `.expected.json`. Regenerate them with `uv run python ../samples/generate_samples.py`.
 - The report covers classification accuracy, field extraction accuracy, evidence accuracy, validation precision and recall, latency and token usage. LLM-reported confidence is not used.
+- A sample that fails (a provider `503`, say) is retried once. One that fails again is listed apart, the report says "N of M evaluated", and it is left out of every metric.
+
+#### Baseline
+
+`evals/baseline.json` is the run every report is compared with: its metrics, model, date and sample counts. It is committed to the repository and written only on request:
+
+```bash
+uv run python -m app.evals --save-baseline
+```
+
+Each report then shows the change in every metric (percentage points for the ratios) and warns when the model or the sample count differs from the baseline's, since those runs are not alike. A drop never fails the command, and without a baseline file the report just says there is none. A run in which no sample could be evaluated is not saved. No baseline is recorded yet.
 
 ## Architecture decisions
 
@@ -530,6 +541,7 @@ Short records of the choices that are hard to reverse or surprising:
 
 - **Background execution is in-process and not durable.** Processing uses FastAPI `BackgroundTasks`, which is not a job queue. If the process stops, an unfinished run is lost. The LangGraph checkpointer preserves graph state, but it does not reschedule the task: nothing restarts the run by itself.
 - **Interrupted Executions are marked failed, not rescheduled.** On startup, every Execution left `pending` or `running` is marked `failed` with the error type `interrupted`, so stored state stays honest. They are not retried; call `POST /api/documents/{id}/executions` to run a new Execution of the same Document. Executions in `awaiting_review` are left alone, because they are paused on purpose and can still be reviewed after a restart. A resume that was claimed but not finished when the process died is also marked `failed`.
+- **Some spent tokens are never seen.** A failed Execution records the tokens its checkpoint holds, but a request that fails at the provider (an error, a timeout, a truncated response) reports no usage, so its tokens are missing from the record.
 - **Scanned PDFs and OCR are out of scope.** Only PDFs with selectable text and TXT files are accepted; a scanned PDF is rejected with `422`. DOCX and images are not supported either.
 - **Gemini free-tier rate limits.** The provider retries transient errors (429, server errors, timeouts) twice, waiting as long as a `429` asks (up to 60 s) and longer on a `503` ([ADR 0007](docs/adr/0007-wait-out-llm-rate-limits.md)). Beyond that the Execution ends as `failed`, and the manual evaluation may stop partway through its samples.
 - Only the `gemini` provider exists; a wrong `LLM_PROVIDER` or missing key shows up when an Execution runs, not at startup.

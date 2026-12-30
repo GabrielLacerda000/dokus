@@ -117,11 +117,19 @@ def test_latency_and_token_usage():
     assert metrics.mean_tokens_per_document == 220
 
 
-def test_errored_documents_count_against_every_metric():
-    contract = ExpectedSample(category="contract", fields={"subject": "Obra"})
+def test_errored_documents_are_left_out_of_every_metric():
+    contract = ExpectedSample(category="contract", fields={"subject": "Obra"}, issues=["subject"])
 
-    metrics = compute_metrics([_result(contract, category="", error="provider failed")])
+    metrics = compute_metrics(
+        [
+            _result(contract, data={"subject": "Obra"}, issues=["subject"], latency=2.0),
+            _result(contract, category="", error="provider failed", latency=60.0, tokens=(0, 0)),
+        ]
+    )
 
-    assert metrics.classification.hits == 0
-    assert metrics.fields.hits == 0
-    assert metrics.errors == 1
+    assert (metrics.documents, metrics.errors) == (1, 1)
+    assert (metrics.classification.hits, metrics.classification.total) == (1, 1)
+    assert (metrics.fields.hits, metrics.fields.total) == (1, 1)
+    assert (metrics.validation_recall.hits, metrics.validation_recall.total) == (1, 1)
+    assert metrics.max_latency_seconds == 2.0
+    assert metrics.mean_tokens_per_document == 120

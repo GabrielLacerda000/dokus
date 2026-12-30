@@ -73,11 +73,19 @@ class ExecutionRepository:
         )
         return list(result)
 
-    async def fail(self, execution: Execution, *, error: dict[str, str]) -> None:
+    async def fail(
+        self,
+        execution: Execution,
+        *,
+        error: dict[str, str],
+        model_usage: dict[str, Any] | None = None,
+    ) -> None:
         execution.status = transition_status(
             ExecutionStatus(execution.status), ExecutionStatus.FAILED
         )
         execution.final_report = {"error": error}
+        if model_usage is not None:
+            execution.model_usage = model_usage
         execution.completed_at = datetime.now(UTC)
         await self._session.commit()
 

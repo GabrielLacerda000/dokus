@@ -6,12 +6,12 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from app.ai.graph import build_graph
 from app.ai.providers.fake import FakeLLMProvider
-from app.ai.providers.llm import TokenUsage
+from app.ai.providers.llm import LLMProviderError, TokenUsage
 from app.ai.schemas import Classification, InvoiceExtraction
 from app.domain.documents.schemas import InvoiceData, LineItem
 from app.domain.documents.validators import is_valid_cnpj
 from app.evals.dataset import load_samples
-from app.evals.runner import run_sample
+from app.evals.runner import run_sample, run_samples
 from app.services.document_parsing import parse_document
 
 SAMPLES_DIR = Path(__file__).resolve().parents[4] / "samples"
@@ -61,3 +61,25 @@ async def test_runner_measures_a_sample_through_the_real_graph_with_a_fake_provi
     assert result.data["issuer"] == "Nuvem Azul Informática Ltda."
     assert "recipient" in result.issue_fields  # required field left out by the fake
     assert (result.input_tokens, result.output_tokens) == (30, 6)
+
+
+def _unknown_sample():
+    return next(s for s in load_samples(SAMPLES_DIR) if s.name == "receita_bolo_cenoura")
+
+
+async def test_a_failed_sample_is_retried_once():
+    fake = FakeLLMProvider([LLMProviderError("503"), Classification(category="unknown")])
+
+    [result] = await run_samples(fake, [_unknown_sample()])
+
+    assert result.error is None
+    assert result.category == "unknown"
+
+
+async def test_a_sample_that_fails_twice_is_not_tried_again():
+    fake = FakeLLMProvider([LLMProviderError("503")])
+
+    [result] = await run_samples(fake, [_unknown_sample()])
+
+    assert "503" in result.error
+    assert len(fake.calls) == 2
