@@ -11,6 +11,8 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, BeforeValidator
 
+from app.domain.documents.enums import DocumentCategory, FieldKind
+
 # "1.234,56", "1234,5" or "15.000": comma for cents, dots every three digits.
 _BRAZILIAN_AMOUNT = re.compile(r"-?(\d{1,3}(\.\d{3})+(,\d{1,2})?|\d+,\d{1,2})")
 
@@ -56,31 +58,51 @@ class LineItem(BaseModel):
     amount: Money | None = None
 
 
+# Every field of a category schema declares its FieldKind; the validators, the quote check
+# and the extraction prompt are derived from these declarations.
+
+
 class ContractData(BaseModel):
-    parties: list[str] = []
-    subject: str | None = None
-    total_amount: Money | None = None
-    start_date: str | None = None
-    end_date: str | None = None
-    duration: str | None = None
+    parties: Annotated[list[str], FieldKind.NAME_LIST] = []
+    subject: Annotated[str | None, FieldKind.TEXT] = None
+    total_amount: Annotated[Money | None, FieldKind.AMOUNT] = None
+    start_date: Annotated[str | None, FieldKind.DATE] = None
+    end_date: Annotated[str | None, FieldKind.DATE] = None
+    duration: Annotated[str | None, FieldKind.TEXT] = None
 
 
 class InvoiceData(BaseModel):
-    issuer: str | None = None
-    recipient: str | None = None
-    issuer_tax_id: str | None = None
-    total_amount: Money | None = None
-    issue_date: str | None = None
-    items: list[LineItem] = []
+    issuer: Annotated[str | None, FieldKind.NAME] = None
+    recipient: Annotated[str | None, FieldKind.NAME] = None
+    issuer_tax_id: Annotated[str | None, FieldKind.TAX_ID] = None
+    total_amount: Annotated[Money | None, FieldKind.AMOUNT] = None
+    issue_date: Annotated[str | None, FieldKind.DATE] = None
+    items: Annotated[list[LineItem], FieldKind.ITEMS] = []
     # What separates the total from the sum of the items.
-    discount: Money | None = None
-    shipping: Money | None = None
-    additional_taxes: Money | None = None  # charged on top, not already in the item prices
+    discount: Annotated[Money | None, FieldKind.AMOUNT] = None
+    shipping: Annotated[Money | None, FieldKind.AMOUNT] = None
+    # Charged on top, not already in the item prices.
+    additional_taxes: Annotated[Money | None, FieldKind.AMOUNT] = None
 
 
 class CommercialProposalData(BaseModel):
-    company: str | None = None
-    services: list[LineItem] = []
-    total_price: Money | None = None
-    document_date: str | None = None
-    expiration_date: str | None = None
+    company: Annotated[str | None, FieldKind.NAME] = None
+    services: Annotated[list[LineItem], FieldKind.ITEMS] = []
+    total_price: Annotated[Money | None, FieldKind.AMOUNT] = None
+    document_date: Annotated[str | None, FieldKind.DATE] = None
+    expiration_date: Annotated[str | None, FieldKind.DATE] = None
+
+
+CATEGORY_SCHEMAS: dict[DocumentCategory, type[BaseModel]] = {
+    DocumentCategory.CONTRACT: ContractData,
+    DocumentCategory.INVOICE: InvoiceData,
+    DocumentCategory.COMMERCIAL_PROPOSAL: CommercialProposalData,
+}
+
+
+def field_kinds(category: DocumentCategory) -> dict[str, FieldKind]:
+    """The declared kind of each field of ``category``, in schema order."""
+    return {
+        name: next(item for item in info.metadata if isinstance(item, FieldKind))
+        for name, info in CATEGORY_SCHEMAS[category].model_fields.items()
+    }

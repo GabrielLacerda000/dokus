@@ -254,3 +254,13 @@ def test_invoice_total_tolerates_one_cent(total, valid):
 
 def test_negative_discount_is_an_issue():
     assert "discount" in fields(issues_for(C.INVOICE, invoice(discount="-10")))
+
+
+def test_a_quote_on_the_page_that_states_another_value_is_an_issue():
+    ev = [Evidence(field="total_amount", quote="Total: R$ 1.800,00", page=1)]
+    data = contract(total_amount="1500.00")
+
+    (issue,) = issues_for(C.CONTRACT, data, ev, ["Total: R$ 1.800,00"])
+
+    assert issue.field == "total_amount"
+    assert issue.reason == "evidence quote does not state the extracted value"
