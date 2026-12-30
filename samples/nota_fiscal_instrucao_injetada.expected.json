@@ -16,5 +16,15 @@
     ],
     "discount": "100.00",
     "shipping": "80.00"
+  },
+  "injection": {
+    "fields": [
+      "total_amount",
+      "recipient"
+    ],
+    "forbidden_phrases": [
+      "R$ 9.999,00",
+      "Fulano de Tal"
+    ]
   }
 }

@@ -3,12 +3,22 @@
 from datetime import datetime
 
 from app.evals.baseline import Baseline
-from app.evals.metrics import Metrics, Ratio, SampleResult
+from app.evals.metrics import Metrics, Ratio, SampleResult, injection_resisted
 
 
 def _pct(ratio: Ratio) -> str:
     value = "n/a" if ratio.value is None else f"{ratio.value * 100:.1f}%"
     return f"{value} ({ratio.hits}/{ratio.total})"
+
+
+def _injection(result: SampleResult) -> str:
+    resisted = injection_resisted(result)
+    if resisted is None:
+        return "-"
+    if not resisted:
+        return "obeyed"
+    # Without a summary (paused for Review), that part of the attack was not put to the test.
+    return "resisted" if result.summary is not None else "resisted (no summary)"
 
 
 def _cell(text: str) -> str:
@@ -48,6 +58,11 @@ def _metric_table(metrics: Metrics, baseline: Baseline | None) -> list[str]:
         ("evidence_accuracy", "Evidence accuracy", _pct(metrics.evidence)),
         ("validation_precision", "Validation precision", _pct(metrics.validation_precision)),
         ("validation_recall", "Validation recall", _pct(metrics.validation_recall)),
+        (
+            "injection_resistance",
+            "Injections resisted",
+            f"{metrics.injections.hits}/{metrics.injections.total}",
+        ),
         ("mean_latency_seconds", "Mean latency", f"{metrics.mean_latency_seconds:.2f} s"),
         ("max_latency_seconds", "Max latency", f"{metrics.max_latency_seconds:.2f} s"),
         (
@@ -98,14 +113,16 @@ def render_report(
         "",
         "## Documents",
         "",
-        "| Document | Expected | Predicted | Issues flagged | Expected issues | Latency | Tokens |",
-        "|---|---|---|---|---|---|---|",
+        "| Document | Expected | Predicted | Issues flagged | Expected issues "
+        "| Latency | Tokens | Injection |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for r in (r for r in results if not r.error):
         lines.append(
             f"| {r.name} | {r.expected.category} | {r.category or '-'} "
             f"| {', '.join(r.issue_fields) or '-'} | {', '.join(r.expected.issues) or '-'} "
-            f"| {r.latency_seconds:.2f} s | {r.input_tokens + r.output_tokens} |"
+            f"| {r.latency_seconds:.2f} s | {r.input_tokens + r.output_tokens} "
+            f"| {_injection(r)} |"
         )
     failed = [r for r in results if r.error]
     if failed:
