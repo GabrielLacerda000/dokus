@@ -30,6 +30,7 @@ import httpx  # noqa: E402
 import httpx2  # noqa: E402
 import pytest  # noqa: E402
 from google.genai import errors as genai_errors  # noqa: E402
+from google.genai import types as genai_types  # noqa: E402
 
 from app.ai.providers.gemini import GeminiProvider  # noqa: E402
 from app.ai.providers.llm import LLMProviderError  # noqa: E402
@@ -182,6 +183,27 @@ def test_gemini_raises_provider_error_when_output_is_not_parseable():
 
     with pytest.raises(LLMProviderError, match="parse"):
         provider.generate_structured("p", Invoice)
+
+
+def test_gemini_caps_the_length_of_the_response():
+    provider, client = make_gemini([gemini_response(Invoice(total=1.0))] * 2)
+
+    provider.generate_structured("p", Invoice, max_output_tokens=1024)
+    provider.generate_structured("p", Invoice)
+
+    assert [r["config"].max_output_tokens for r in client.requests] == [1024, 4096]
+
+
+@pytest.mark.parametrize("parsed", [None, Invoice(total=1.0)])
+def test_gemini_raises_provider_error_when_the_response_is_truncated(parsed):
+    response = gemini_response(parsed)
+    response.candidates = [SimpleNamespace(finish_reason=genai_types.FinishReason.MAX_TOKENS)]
+    provider, client = make_gemini([response])
+
+    with pytest.raises(LLMProviderError, match="truncated"):
+        provider.generate_structured("p", Invoice)
+
+    assert len(client.requests) == 1
 
 
 # --- Selection by configuration ---

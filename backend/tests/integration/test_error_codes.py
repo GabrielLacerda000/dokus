@@ -41,14 +41,20 @@ async def test_a_file_that_is_too_large_reports_the_limit(client):
     assert response.json()["detail"]["params"] == {"max_bytes": 100}
 
 
-async def test_a_document_with_too_much_text_reports_the_limit(client):
-    client._transport.app.state.settings.max_document_chars = 100
-
-    response = await upload(client, b"a" * 101)
+async def test_a_document_with_too_much_text_reports_its_length_and_the_limit(client):
+    response = await upload(client, b"a" * 60_001)
 
     assert response.status_code == 413
-    assert response.json()["detail"]["code"] == "text_too_long"
-    assert response.json()["detail"]["params"] == {"max_characters": 100}
+    detail = response.json()["detail"]
+    assert detail["code"] == "text_too_long"
+    assert detail["params"] == {"characters": 60_001, "max_characters": 60_000}
+    assert (await client.get("/api/documents")).json()["items"] == []
+
+
+async def test_a_document_at_the_text_limit_is_accepted(client):
+    response = await upload(client, b"a" * 60_000)
+
+    assert response.status_code == 202
 
 
 @pytest.mark.parametrize(

@@ -2,6 +2,7 @@
 import { ApiError, conflict, readError, unavailable, unconfirmedUpload, uploadError } from './errors'
 import { stepsFor } from './pipeline'
 import { createUploadKeys } from './uploadKeys'
+import type { Limits } from '../logic/limits'
 import type { DocumentRecord, DocumentType, Evidence, ExecutionResult, ExecutionStatus, ExtractedData, Issue, ReviewData } from '../../shared/types/documents'
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
@@ -114,6 +115,11 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
     request<T>(path, (status, detail) => status === 409 ? conflict(detail) : readError([404, 422])(status, detail))
 
   return {
+    async getLimits(): Promise<Limits> {
+      const read = await request<{ max_bytes: number, max_characters: number }>('/limits', unavailable)
+      return { maxBytes: read.max_bytes, maxCharacters: read.max_characters }
+    },
+
     async uploadDocument(file: File): Promise<DocumentRecord> {
       const key = await uploadKeys.keyFor(file)
       const form = new FormData()

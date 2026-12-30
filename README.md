@@ -43,7 +43,7 @@ Sample documents are Brazilian Portuguese; code, field names and documentation a
 
 ## Features
 
-- Upload of PDF (with selectable text) or TXT files, up to 10 MB, validated by content and not by extension or declared MIME type.
+- Upload of PDF (with selectable text) or TXT files, up to 10 MB and 60,000 characters of text, validated by content and not by extension or declared MIME type.
 - Classification into `contract`, `invoice`, `commercial_proposal` or `unknown`. `unknown` is a valid answer and skips extraction.
 - Structured extraction per category, with Evidence (a literal quote and a page) for every populated field.
 - Deterministic validation producing Issues (field, reason, extracted value).
@@ -269,7 +269,7 @@ These come from `Settings` in `backend/app/core/config.py`. Names are case-insen
 | `LOG_LEVEL` | `INFO` | Log level for the JSON logs on stdout. |
 | `STORAGE_DIR` | `storage` | Directory for uploaded files (`<STORAGE_DIR>/uploads/`), a relative path is resolved against `backend/`. |
 | `MAX_UPLOAD_BYTES` | `10485760` (10 MB) | Maximum accepted upload size. |
-| `MAX_DOCUMENT_CHARS` | `200000` | Maximum text length of a Document; longer ones are refused with `413`. |
+| `MAX_DOCUMENT_CHARS` | `60000` | Maximum text length of a Document; longer ones are refused with `413`. |
 | `MAX_CONCURRENT_EXECUTIONS` | `4` | Workflow runs in flight at once in this process; the rest wait. |
 | `EXECUTION_TIMEOUT_SECONDS` | `1200` | Wall-clock limit for one run or resume; beyond it the Execution fails. |
 | `LLM_TIMEOUT_SECONDS` | `60` | HTTP timeout of a single LLM request. |
@@ -304,6 +304,7 @@ The codes are the `ErrorCode` enum in [backend/app/domain/errors.py](backend/app
 | `GET` | `/api/executions/{id}` | Execution status and Issues |
 | `GET` | `/api/executions/{id}/result` | Final result of a completed Execution |
 | `POST` | `/api/executions/{id}/review` | Submit a Decision on an Execution awaiting Review (`202`) |
+| `GET` | `/api/limits` | The upload limits the server applies |
 | `GET` | `/api/health` | Health check |
 
 ### `POST /api/documents`
@@ -333,11 +334,21 @@ Rejected uploads:
 | Status | Code | Case |
 |---|---|---|
 | `413` | `file_too_large` | The file is larger than `MAX_UPLOAD_BYTES` (10 MB by default). `params`: `max_bytes`. |
-| `413` | `text_too_long` | The text is longer than `MAX_DOCUMENT_CHARS`. `params`: `max_characters`. |
+| `413` | `text_too_long` | The text is longer than `MAX_DOCUMENT_CHARS` (60,000 by default). `params`: `characters`, `max_characters`. |
 | `422` | `unsupported_file_type` | Not a PDF or text file by content. |
 | `422` | `pdf_unreadable` | The PDF cannot be read. |
 | `422` | `pdf_without_text` | The PDF has no extractable text (scanned). |
 | `422` | `empty_text` | The text file is empty. |
+
+### `GET /api/limits`
+
+```json
+{ "max_bytes": 10485760, "max_characters": 60000 }
+```
+
+The upload screen states these values. If the request fails it states no numbers and the server still validates the upload.
+
+Each model response is capped as well: 4,096 tokens for extraction and 1,024 for classification and for the summary. A truncated response counts as a provider error.
 
 ### `GET /api/documents` and `GET /api/documents/{id}`
 

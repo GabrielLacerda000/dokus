@@ -42,12 +42,12 @@ def file_too_large(max_bytes: int) -> InvalidDocumentError:
     )
 
 
-def text_too_long(max_chars: int) -> InvalidDocumentError:
+def text_too_long(characters: int, max_chars: int) -> InvalidDocumentError:
     return InvalidDocumentError(
         ErrorCode.TEXT_TOO_LONG,
         f"Document text exceeds the maximum of {max_chars} characters",
         413,
-        {"max_characters": max_chars},
+        {"characters": characters, "max_characters": max_chars},
     )
 
 
@@ -59,8 +59,9 @@ def parse_document(data: bytes, *, max_bytes: int, max_chars: int) -> ParsedDocu
     if len(data) > max_bytes:
         raise file_too_large(max_bytes)
     parsed = _parse_pdf(data) if data.lstrip()[:5] == PDF_MAGIC else _parse_txt(data)
-    if sum(len(page) for page in parsed.pages) > max_chars:
-        raise text_too_long(max_chars)
+    characters = sum(len(page) for page in parsed.pages)
+    if characters > max_chars:
+        raise text_too_long(characters, max_chars)
     return parsed
 
 

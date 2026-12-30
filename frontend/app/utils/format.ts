@@ -8,3 +8,5 @@ export const formatSize = (bytes: number) => bytes >= 1048576
   : `${Math.max(1, Math.round(bytes / 1024))} KB`
 export const formatMoney = (n: number) =>
   `R$ ${n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+/** A size limit, without a decimal when it is a whole number of MB. */
+export const formatLimit = (bytes: number) => `${(bytes / 1048576).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB`
