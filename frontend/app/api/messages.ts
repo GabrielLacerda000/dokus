@@ -16,6 +16,7 @@ export const API_ERROR_CODES = [
   'result_not_ready',
   'not_awaiting_review',
   'invalid_corrections',
+  'usage_budget_exhausted',
 ] as const
 
 /** What goes wrong on this side, or without a code from the API. */
@@ -90,6 +91,7 @@ const MESSAGES: Record<ErrorCode, Message | ((params: ErrorParams) => Message)> 
   result_not_ready: stateChanged,
   not_awaiting_review: stateChanged,
   invalid_corrections: { title: 'Não foi possível aprovar: correções inválidas', text: 'O que você digitou foi mantido. Ajuste e aprove de novo.' },
+  usage_budget_exhausted: { title: 'Limite diário de uso atingido', text: 'O Dokus não inicia novas análises por enquanto: o limite das últimas 24 horas foi atingido. Documentos e resultados continuam disponíveis, e revisões podem ser concluídas. Volte mais tarde.' },
 
   too_many_files: ({ count }) => ({
     title: 'Envie um arquivo por vez',

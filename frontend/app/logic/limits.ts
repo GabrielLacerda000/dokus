@@ -1,10 +1,13 @@
 // The upload limits the server applies, and how the screen states them. No Nuxt imports.
+import { ApiError } from '../api/errors'
 import { formatLimit } from '../utils/format'
 import type { Cell } from './common'
 
 export interface Limits {
   maxBytes: number
   maxCharacters: number
+  /** No new Execution may start for now. */
+  budgetExhausted: boolean
 }
 
 // A reference for the person only: the server counts characters, never pages.
@@ -18,6 +21,11 @@ export async function loadLimits(getLimits: () => Promise<Limits>, limits: Cell<
   catch {
     limits.value = null
   }
+}
+
+/** A budget refusal means the limits the screen holds are out of date. */
+export function rereadAfterRefusal(error: unknown, reload: () => unknown) {
+  if (error instanceof ApiError && error.code === 'usage_budget_exhausted') reload()
 }
 
 export function describeLimits(limits: Limits | null) {

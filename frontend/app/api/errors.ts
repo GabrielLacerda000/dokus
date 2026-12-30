@@ -41,6 +41,13 @@ export const conflict = (detail: unknown) => new ApiError('conflict', refusalOf(
 export const readError = (missing: number[]) => (status: number, detail?: unknown) =>
   missing.includes(status) ? new ApiError('not_found', refusalOf(detail)?.code ?? 'not_found') : unavailable()
 
+export function reprocessError(status: number, detail: unknown): ApiError {
+  if (status === 409) return conflict(detail)
+  // The only 429 with a code: the Usage budget, which retrying at once does not solve.
+  const refusal = status === 429 ? refusalOf(detail) : undefined
+  return refusal ? new ApiError('rejected', refusal.code) : readError([404])(status, detail)
+}
+
 export function uploadError(status: number, detail: unknown): ApiError {
   if (status >= 500) return unavailable()
   const refusal = refusalOf(detail)

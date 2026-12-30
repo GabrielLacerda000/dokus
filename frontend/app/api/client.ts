@@ -1,5 +1,5 @@
 // The REST API, as the front end sees it. Plain TypeScript (no Nuxt imports), so it is testable.
-import { ApiError, conflict, readError, unavailable, unconfirmedUpload, uploadError } from './errors'
+import { ApiError, conflict, readError, reprocessError, unavailable, unconfirmedUpload, uploadError } from './errors'
 import { stepsFor } from './pipeline'
 import { createUploadKeys } from './uploadKeys'
 import type { Limits } from '../logic/limits'
@@ -116,8 +116,8 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
 
   return {
     async getLimits(): Promise<Limits> {
-      const read = await request<{ max_bytes: number, max_characters: number }>('/limits', unavailable)
-      return { maxBytes: read.max_bytes, maxCharacters: read.max_characters }
+      const read = await request<{ max_bytes: number, max_characters: number, budget_exhausted: boolean }>('/limits', unavailable)
+      return { maxBytes: read.max_bytes, maxCharacters: read.max_characters, budgetExhausted: read.budget_exhausted }
     },
 
     async uploadDocument(file: File): Promise<DocumentRecord> {
@@ -222,7 +222,7 @@ export function createDokusApi(fetch: Fetch, { timeoutMs = TIMEOUT_MS } = {}) {
     async reprocess(documentId: string): Promise<string> {
       const read = await request<{ id: string }>(
         `/documents/${encodeURIComponent(documentId)}/executions`,
-        (status, detail) => status === 409 ? conflict(detail) : readError([404])(status, detail),
+        reprocessError,
         { method: 'POST', signal: AbortSignal.timeout(timeoutMs) },
       )
       return read.id

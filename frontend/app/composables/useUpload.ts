@@ -16,7 +16,7 @@ export function useUpload() {
   const error = ref({ title: '', text: '' })
   const { refresh } = useDocuments()
   const { toast } = useToasts()
-  const { limits } = useLimits()
+  const { limits, budgetExhausted, load: reloadLimits } = useLimits()
   let left = false
 
   onBeforeUnmount(() => { left = true })
@@ -24,6 +24,8 @@ export function useUpload() {
   const { handleFiles, setDragging, send } = createUpload({
     uploadDocument: api.uploadDocument,
     maxBytes: () => limits.value?.maxBytes,
+    budgetExhausted: () => budgetExhausted.value,
+    reloadLimits,
     state: { state, file, error },
     async accepted(doc) {
       toast({ tone: 'success', icon: 'check', title: 'Arquivo enviado', text: 'A execução começou. Você pode sair desta tela.' })

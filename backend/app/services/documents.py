@@ -12,6 +12,7 @@ from app.repositories.documents import (
 )
 from app.services.document_parsing import parse_document
 from app.services.storage import FileStorage
+from app.services.usage_budget import UsageBudget
 
 
 def _new_execution(document_id: uuid.UUID) -> Execution:
@@ -26,8 +27,13 @@ def _new_execution(document_id: uuid.UUID) -> Execution:
 
 class DocumentService:
     def __init__(
-        self, repository: DocumentRepository, storage: FileStorage, settings: Settings
+        self,
+        repository: DocumentRepository,
+        storage: FileStorage,
+        budget: UsageBudget,
+        settings: Settings,
     ) -> None:
+        self._budget = budget
         self._repository = repository
         self._storage = storage
         self._max_bytes = settings.max_upload_bytes
@@ -42,12 +48,14 @@ class DocumentService:
     ) -> tuple[DocumentWithStatus, bool]:
         """The Document for this submission, and whether this call created it.
 
-        A key already used gives back its Document and writes nothing.
+        A key already used gives back its Document and writes nothing. Otherwise raises
+        ``UsageBudgetExhaustedError``, before anything is saved, when the budget is spent.
         """
         if idempotency_key is not None:
             existing = await self._repository.get_by_idempotency_key(idempotency_key)
             if existing is not None:
                 return existing, False
+        await self._budget.require_available()
         # pypdf and disk IO are synchronous: keep them off the event loop.
         parsed = await asyncio.to_thread(
             parse_document, data, max_bytes=self._max_bytes, max_chars=self._max_chars
@@ -76,10 +84,12 @@ class DocumentService:
     async def reprocess(self, document_id: uuid.UUID) -> Execution | None:
         """Start a new pending Execution of an existing Document (None if it does not exist).
 
-        Raises ``ActiveExecutionError`` if the Document already has an unfinished Execution.
+        Raises ``ActiveExecutionError`` if the Document already has an unfinished Execution, and
+        ``UsageBudgetExhaustedError`` when the budget is spent.
         """
         if await self._repository.get(document_id) is None:
             return None
+        await self._budget.require_available()
         execution = _new_execution(document_id)
         await self._repository.add_execution(execution)
         return execution
