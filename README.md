@@ -358,7 +358,7 @@ Rejected uploads:
 
 The upload screen states the two limits and, while `budget_exhausted` is `true`, disables upload, samples and reprocessing with an explanation. If the request fails it states no numbers and the server still validates the upload.
 
-Each model response is capped as well: 16,384 tokens for extraction (around 400 invoice items, an estimate) and 1,024 for classification and for the summary. A truncated response fails the Execution with `LLMTruncatedError`, except the summary, which falls back to a fixed text. Its tokens are still recorded. Gemini thinking tokens count against this cap as well as the answer itself, and they are recorded as output tokens, since they are billed as output. No thinking level is set, so the model's default applies.
+Each model response is capped as well: 16,384 tokens for extraction (about 170 invoice items: Gemini spent some 93 output tokens per item on a 100-item test invoice) and 1,024 for classification and for the summary. A truncated response fails the Execution with `LLMTruncatedError`, except the summary, which falls back to a fixed text. Its tokens are still recorded. Gemini thinking tokens count against this cap as well as the answer itself, and they are recorded as output tokens, since they are billed as output. No thinking level is set, so the model's default applies.
 
 ### `GET /api/documents` and `GET /api/documents/{id}`
 
