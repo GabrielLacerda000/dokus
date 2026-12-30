@@ -188,7 +188,7 @@ describe('submitting again', () => {
 
   it.each([
     ['accepted', accept()],
-    ['refused', { status: 422, body: { detail: 'The file has no text content' } }],
+    ['refused', { status: 422, body: { detail: { code: 'empty_text', message: 'x', params: {} } } }],
   ])('sends a new key once the file was %s', async (_case, answer) => {
     const { network, upload } = setup()
     network.reply(noAnswer(), answer, accept())

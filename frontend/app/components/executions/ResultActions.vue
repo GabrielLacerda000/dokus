@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { DocumentRecord, ExecutionResult } from '~~/shared/types/documents'
+import { messageFor } from '~/api/messages'
 
 const props = defineProps<{ doc: DocumentRecord, result: ExecutionResult }>()
 const { toast } = useToasts()
@@ -11,7 +12,7 @@ async function copyJson() {
     toast({ tone: 'success', icon: 'copy', title: 'JSON copiado', text: `Resultado de ${props.doc.filename}` })
   }
   catch {
-    toast({ tone: 'danger', icon: 'alertCircle', title: 'Não foi possível copiar', text: 'O navegador bloqueou a área de transferência nesta visualização.' })
+    toast({ tone: 'danger', icon: 'alertCircle', ...messageFor('clipboard_blocked') })
   }
 }
 </script>
