@@ -51,12 +51,14 @@ def test_report_lists_every_metric_and_each_document():
     assert report.startswith("# Dokus evaluation report")
     assert "gemini-test" in report
     assert "2026-01-02" in report
-    assert "| Classification accuracy | 50.0% (1/2) |" in report
+    assert "- Samples: 1 of 2 evaluated" in report
+    assert "| Classification accuracy | 100.0% (1/1) |" in report
     assert "| Field extraction accuracy | 100.0% (1/1) |" in report
     assert "| Evidence accuracy | n/a (0/0) |" in report
     assert "| Validation precision | 100.0% (1/1) |" in report
-    assert "| Mean latency | 1.00 s |" in report
-    assert "| Total tokens | 165 (input 130, output 35) |" in report
+    assert "| Mean latency | 1.50 s |" in report
+    assert "| Total tokens | 150 (input 120, output 30) |" in report
     assert "| fatura_01 | invoice | invoice |" in report
-    assert "| aviso_01 | unknown | contract |" in report
-    assert "provider failed" in report
+    documents, failed = report.split("## Failed samples")
+    assert "aviso_01" not in documents
+    assert "| aviso_01 | provider failed |" in failed

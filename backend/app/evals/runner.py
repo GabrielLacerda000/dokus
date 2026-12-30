@@ -15,14 +15,14 @@ from app.services.document_parsing import parse_document
 MAX_SAMPLE_BYTES = 10 * 1024 * 1024
 
 
-async def run_sample(graph: Any, sample: Sample) -> SampleResult:
+async def run_sample(graph: Any, sample: Sample, *, thread_id: str | None = None) -> SampleResult:
     started = time.perf_counter()
     pages: list[str] = []
     try:
         pages = parse_document(
             sample.path.read_bytes(), max_bytes=MAX_SAMPLE_BYTES, max_chars=MAX_DOCUMENT_CHARS
         ).pages
-        config = {"configurable": {"thread_id": sample.name}}
+        config = {"configurable": {"thread_id": thread_id or sample.name}}
         await graph.ainvoke(initial_state(sample.name, pages), config)
         # A run paused for human review has no return value worth reading; the checkpoint
         # holds the state either way.
@@ -63,6 +63,10 @@ async def run_samples(provider: LLMProvider, samples: list[Sample]) -> list[Samp
     results = []
     for sample in samples:
         result = await run_sample(graph, sample)
+        if result.error:
+            print(f"{sample.name}: error: {result.error}; retrying", flush=True)
+            # A new thread, so the retry does not start from the failed run's checkpoint.
+            result = await run_sample(graph, sample, thread_id=f"{sample.name}-retry")
         status = f"error: {result.error}" if result.error else result.category
         print(f"{sample.name}: {status} ({result.latency_seconds:.1f}s)", flush=True)
         results.append(result)
