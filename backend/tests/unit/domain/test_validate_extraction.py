@@ -364,3 +364,77 @@ def test_the_adjustment_line_must_be_on_the_cited_page():
     issues = issues_for(C.INVOICE, data, evidence, ["Valor: 300,00", "Frete: 300,00"])
 
     assert fields(issues) == {"shipping"}
+
+
+def test_a_naming_line_the_adjustment_quote_does_not_touch_is_an_issue():
+    issues = adjusted_invoice(
+        "Item C 300,00\nEndereço de entrega: Rua das Flores, 300",
+        "Item C 300,00",
+        total_amount="1800.00",
+        shipping="300.00",
+    )
+
+    assert fields(issues) == {"shipping"}
+
+
+def shipping_and_items(page, items, shipping="500.00", total="1000.00"):
+    """Issues of an invoice whose items are ``(amount, quote)`` and whose shipping is labelled."""
+    data = invoice(
+        total_amount=total,
+        shipping=shipping,
+        items=[{"description": "x", "amount": amount} for amount, _ in items],
+    )
+    evidence = [Evidence(field="items", quote=quote, page=1) for _, quote in items]
+    frete = next(line for line in page.splitlines() if line.startswith("Frete"))
+    evidence.append(Evidence(field="shipping", quote=frete, page=1))
+    return issues_for(C.INVOICE, data, evidence, [page])
+
+
+@pytest.mark.parametrize(
+    ("amount", "quote", "shipping", "total", "line"),
+    [
+        ("50.00", "50,00", "150.00", "200.00", "Frete: R$ 150,00"),
+        ("500.00", "500,00", "1500.00", "2000.00", "Frete: R$ 1.500,00"),
+    ],
+)
+def test_an_item_quote_inside_a_longer_number_does_not_claim_its_line(
+    amount, quote, shipping, total, line
+):
+    page = f"Item A ... {quote}\n{line}"
+
+    assert shipping_and_items(page, [(amount, quote)], shipping, total) == []
+
+
+@pytest.mark.parametrize(
+    "page", ["Item A ... 500,00\nFrete: 500,00", "Frete: 500,00\nItem A 500,00"]
+)
+def test_an_amount_only_item_quote_leaves_the_labelled_line_to_the_adjustment(page):
+    assert shipping_and_items(page, [("500.00", "500,00")]) == []
+
+
+def test_two_items_of_the_same_amount_claim_two_lines():
+    page = "Item A 500,00\nFrete: 500,00"
+    items = [("500.00", "500,00"), ("500.00", "500,00")]
+
+    issues = shipping_and_items(page, items, total="1500.00")
+
+    assert fields(issues) == {"shipping"}
+
+
+@pytest.mark.parametrize(
+    ("field", "total", "line"),
+    [
+        ("discount", "1200.00", "Descontos: 300,00"),
+        ("discount", "1200.00", "Abatimentos: 300,00"),
+        ("shipping", "1800.00", "Fretes: 300,00"),
+        ("shipping", "1800.00", "Entregas: 300,00"),
+        ("shipping", "1800.00", "Transportes: 300,00"),
+        ("additional_taxes", "1800.00", "Impostos: 300,00"),
+        ("additional_taxes", "1800.00", "Tributos: 300,00"),
+        ("additional_taxes", "1800.00", "I.P.I.: 300,00"),
+        ("additional_taxes", "1800.00", "I.C.M.S. 300,00"),
+        ("additional_taxes", "1800.00", "I.S.S: 300,00"),
+    ],
+)
+def test_plural_and_dotted_forms_name_the_adjustment(field, total, line):
+    assert adjusted_invoice(line, line, total_amount=total, **{field: "300.00"}) == []

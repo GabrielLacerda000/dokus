@@ -7,12 +7,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.domain.documents.enums import DocumentCategory, FieldKind
-from app.domain.documents.grounding import (
-    ADJUSTMENT_WORDS,
-    page_names_adjustment,
-    quotes_state_value,
-)
-from app.domain.documents.schemas import Evidence, Issue, field_kinds
+from app.domain.documents.grounding import page_names_adjustment, quotes_state_value
+from app.domain.documents.schemas import ADJUSTMENTS, Evidence, Issue, field_kinds
 
 
 def _digits(value: str) -> str:
@@ -127,7 +123,7 @@ def _check_total(data: dict[str, Any]) -> Issue | None:
     if total is None or not amounts or any(a is None for a in amounts):
         return None
     expected = sum(amounts, Decimal(0))
-    for field, sign in (("discount", -1), ("shipping", 1), ("additional_taxes", 1)):
+    for field, (sign, _) in ADJUSTMENTS.items():
         if data.get(field) is None:
             continue
         adjustment = _parse_amount(data[field])
@@ -171,6 +167,26 @@ def _check_cross_fields(category: DocumentCategory, data: dict[str, Any]) -> lis
     return issues
 
 
+def _is_adjustment_named(
+    field: str,
+    value: Any,
+    entries: Sequence[Evidence],
+    item_entries: Sequence[Evidence],
+    pages: Sequence[str],
+) -> bool:
+    """True if a cited page names ``value`` as ``field``, on a line its own quote touches."""
+    return any(
+        page_names_adjustment(
+            field,
+            value,
+            pages[page - 1],
+            [entry.quote for entry in entries if entry.page == page],
+            [entry.quote for entry in item_entries if entry.page == page],
+        )
+        for page in {entry.page for entry in entries}
+    )
+
+
 def _check_evidence(
     kinds: dict[str, FieldKind],
     data: dict[str, Any],
@@ -212,31 +228,16 @@ def _check_evidence(
             )
         else:
             found.setdefault(item.field, []).append(item)
-    for name, items in found.items():
-        if not quotes_state_value(kinds[name], data[name], [item.quote for item in items]):
-            issues.append(
-                Issue(
-                    field=name,
-                    reason="evidence quote does not state the extracted value",
-                    extracted_value=data[name],
-                )
-            )
-        elif name in ADJUSTMENT_WORDS and not any(
-            page_names_adjustment(
-                name,
-                data[name],
-                pages[page - 1],
-                [item.quote for item in found.get("items", []) if item.page == page],
-            )
-            for page in {item.page for item in items}
+    for name, entries in found.items():
+        if not quotes_state_value(kinds[name], data[name], [entry.quote for entry in entries]):
+            reason = "evidence quote does not state the extracted value"
+        elif name in ADJUSTMENTS and not _is_adjustment_named(
+            name, data[name], entries, found.get("items", []), pages
         ):
-            issues.append(
-                Issue(
-                    field=name,
-                    reason="no line on the cited page names this value as this adjustment",
-                    extracted_value=data[name],
-                )
-            )
+            reason = "no line on the cited page names this value as this adjustment"
+        else:
+            continue
+        issues.append(Issue(field=name, reason=reason, extracted_value=data[name]))
     backed = {item.field for item in evidence}
     for name in sorted(populated - backed - set(human_fields)):
         issues.append(

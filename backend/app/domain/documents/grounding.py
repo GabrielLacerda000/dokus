@@ -7,12 +7,13 @@ item descriptions) is paraphrased by models and is not compared.
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Any, assert_never
 
 from app.domain.documents.enums import FieldKind
+from app.domain.documents.schemas import ADJUSTMENTS
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _BRAZILIAN = re.compile(r"\d{1,3}(\.\d{3})+(,\d+)?|\d+,\d+")
@@ -45,6 +46,7 @@ _NUMERIC_DATE = re.compile(r"(?<!\d)(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})(?!\
 _DAY_MONTH = re.compile(
     r"(?<!\d)(\d{1,2})[º°o]?\s+(?:de\s+)?([^\W\d_]{3,})\.?,?\s+(?:de\s+)?(\d{4})"
 )
+_DOTTED = re.compile(r"(?<!\w)(?:[^\W\d_]\.){2,}(?:[^\W\d_](?!\w))?")
 _MONTH_DAY = re.compile(r"([^\W\d_]{3,})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})")
 
 
@@ -107,38 +109,67 @@ def _states_name(value: Any, quotes: Sequence[str]) -> bool:
     return any(name in f" {_words(quote)} " for quote in quotes)
 
 
-# The words that let a line name an amount as each Adjustment of an invoice. "taxa" is left
-# out on purpose: an omitted "Taxa de instalação" item could otherwise close the total.
-ADJUSTMENT_WORDS = {
-    "discount": {"desconto", "abatimento"},
-    "shipping": {"frete", "entrega", "transporte"},
-    "additional_taxes": {"imposto", "tributo", "ipi", "icms", "iss"},
-}
+def _lines_touched(lines: Sequence[str], quote: str) -> list[set[int]]:
+    """For each place ``quote`` occurs in ``lines``, spacing and case aside, the lines it touches.
 
-
-def _lines_without(page: str, quotes: Sequence[str]) -> list[str]:
-    """The lines of ``page`` that no quote of ``quotes`` touches, spacing and case aside."""
-    lines = [line for raw in page.splitlines() if (line := " ".join(raw.split()))]
-    text = " ".join(lines).casefold()
-    quoted = [" ".join(quote.split()).casefold() for quote in quotes]
-    spans = [
-        match.span() for quote in quoted if quote for match in re.finditer(re.escape(quote), text)
-    ]
-    free = []
+    A match cannot start or end inside a word or a number: "50,00" is not in "150,00".
+    """
+    wanted = " ".join(quote.split()).casefold()
+    if not wanted:
+        return []
+    pattern = re.escape(wanted)
+    if wanted[0].isalnum():
+        pattern = r"(?<!\w)(?<!\d[.,])" + pattern
+    if wanted[-1].isalnum():
+        pattern += r"(?!\w)(?![.,]\d)"
+    folded = [line.casefold() for line in lines]
+    spans = []
     start = 0
-    for line in lines:
-        end = start + len(line.casefold())
-        if not any(begin < end and start < stop for begin, stop in spans):
-            free.append(line)
-        start = end + 1
-    return free
+    for line in folded:
+        spans.append((start, start + len(line)))
+        start += len(line) + 1
+    return [
+        {
+            index
+            for index, (begin, end) in enumerate(spans)
+            if begin < match.end() and match.start() < end
+        }
+        for match in re.finditer(pattern, " ".join(folded))
+    ]
 
 
-def page_names_adjustment(field: str, value: Any, page: str, item_quotes: Sequence[str]) -> bool:
-    """True if one line of ``page``, not the line of an item, names ``value`` as ``field``."""
+def _lines_of_items(
+    lines: Sequence[str], item_quotes: Sequence[str], words: Collection[str]
+) -> set[int]:
+    """The lines holding the items: each quote claims one place where it occurs.
+
+    A short quote ("500,00") may occur in several places. The most specific quotes choose first,
+    and each prefers a place no other item holds and no word of the Adjustment names.
+    """
+    claimed: set[int] = set()
+    for places in sorted((_lines_touched(lines, quote) for quote in item_quotes), key=len):
+        free = [place for place in places if not place & claimed]
+        if free:
+            claimed |= min(free, key=lambda place: any(_names(lines[i], words) for i in place))
+    return claimed
+
+
+def _names(line: str, words: Collection[str]) -> bool:
+    # "I.P.I." is read as "IPI".
+    undotted = _DOTTED.sub(lambda match: match[0].replace(".", ""), line)
+    return not set(words).isdisjoint(_words(undotted).split())
+
+
+def page_names_adjustment(
+    field: str, value: Any, page: str, quotes: Sequence[str], item_quotes: Sequence[str]
+) -> bool:
+    """True if a line of ``page`` touched by ``quotes``, and holding no item, names ``value``."""
+    lines = [line for raw in page.splitlines() if (line := " ".join(raw.split()))]
+    words = ADJUSTMENTS[field].words
+    quoted = {i for quote in quotes for place in _lines_touched(lines, quote) for i in place}
     return any(
-        ADJUSTMENT_WORDS[field] & set(_words(line).split()) and _states_amount(value, [line])
-        for line in _lines_without(page, item_quotes)
+        _names(lines[i], words) and _states_amount(value, [lines[i]])
+        for i in quoted - _lines_of_items(lines, item_quotes, words)
     )
 
 
@@ -163,3 +194,5 @@ def quotes_state_value(kind: FieldKind, value: Any, quotes: Sequence[str]) -> bo
             )
         case FieldKind.TEXT:
             return True
+        case _:
+            assert_never(kind)

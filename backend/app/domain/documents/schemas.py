@@ -7,7 +7,7 @@ of failing schema parsing.
 
 import re
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, NamedTuple
 
 from pydantic import BaseModel, BeforeValidator
 
@@ -56,6 +56,24 @@ class Issue(BaseModel):
 class LineItem(BaseModel):
     description: str | None = None
     amount: Money | None = None
+
+
+class Adjustment(NamedTuple):
+    sign: int  # how it enters the total
+    words: frozenset[str]  # the words that let a line of the Document name an amount as it
+
+
+# The Adjustments of an invoice, by field. "taxa" is left out on purpose: an omitted "Taxa de
+# instalação" item could otherwise close the total.
+ADJUSTMENTS = {
+    "discount": Adjustment(-1, frozenset({"desconto", "descontos", "abatimento", "abatimentos"})),
+    "shipping": Adjustment(
+        1, frozenset({"frete", "fretes", "entrega", "entregas", "transporte", "transportes"})
+    ),
+    "additional_taxes": Adjustment(
+        1, frozenset({"imposto", "impostos", "tributo", "tributos", "ipi", "ipis", "icms", "iss"})
+    ),
+}
 
 
 # Every field of a category schema declares its FieldKind; the validators, the quote check
