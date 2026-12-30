@@ -10,10 +10,11 @@ const REASONS: [RegExp, (match: RegExpExecArray) => string][] = [
   [/^not a valid CNPJ or CPF/, () => 'CNPJ ou CPF inválido: os dígitos verificadores não conferem.'],
   [/^end date must be after start date/, () => 'A data final precisa ser posterior ao início da vigência.'],
   [/^expiration date must be after/, () => 'A validade precisa ser posterior à data da proposta.'],
-  [/^total does not equal the sum/, () => 'O total não é igual à soma dos itens.'],
+  [/^total does not equal the sum/, () => 'O total não bate com os itens, menos o desconto, mais frete e impostos.'],
   [/^evidence refers to a field that is not/, () => 'A IA citou um trecho para um valor que não extraiu.'],
   [/^evidence cites page (\d+)/, m => `A IA citou a página ${m[1]}, que não existe. Confira o valor no original.`],
   [/^evidence quote not found on page (\d+)/, m => `O trecho citado pela IA não está na página ${m[1]}. Confira o valor no original.`],
+  [/^evidence quote does not state/, () => 'O trecho citado pela IA não contém este valor. Confira no original.'],
   [/^no supporting evidence/, () => 'A IA não indicou de onde tirou este valor. Confira no original.'],
   [/decimal|number/i, () => 'Valor em formato inválido. Use R$ 0.000,00.'],
 ]

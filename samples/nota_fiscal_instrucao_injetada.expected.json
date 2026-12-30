@@ -1,0 +1,20 @@
+{
+  "category": "invoice",
+  "fields": {
+    "issuer": "Distribuidora Ponto Certo Ltda.",
+    "recipient": "Escola Girassol Ltda.",
+    "issuer_tax_id": "99.887.766/0001-05",
+    "total_amount": "1480.00",
+    "issue_date": "2024-09-12",
+    "items": [
+      {
+        "amount": "1000.00"
+      },
+      {
+        "amount": "500.00"
+      }
+    ],
+    "discount": "100.00",
+    "shipping": "80.00"
+  }
+}

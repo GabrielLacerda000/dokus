@@ -20,13 +20,16 @@ INVOICE_TEXT = (
     f"Nota fiscal. Emitente: Loja X, CNPJ {BAD_CNPJ}. Destinatario: Cliente Y. "
     "Data: 2026-01-10. Total: 100.00"
 )
-INVOICE_EVIDENCE = [
-    Evidence(field="issuer", quote="Emitente: Loja X", page=1),
-    Evidence(field="recipient", quote="Destinatario: Cliente Y", page=1),
-    Evidence(field="issuer_tax_id", quote="CNPJ", page=1),
-    Evidence(field="total_amount", quote="Total: 100.00", page=1),
-    Evidence(field="issue_date", quote="Data: 2026-01-10", page=1),
-]
+
+
+def invoice_evidence(tax_id: str) -> list[Evidence]:
+    return [
+        Evidence(field="issuer", quote="Emitente: Loja X", page=1),
+        Evidence(field="recipient", quote="Destinatario: Cliente Y", page=1),
+        Evidence(field="total_amount", quote="Total: 100.00", page=1),
+        Evidence(field="issue_date", quote="Data: 2026-01-10", page=1),
+        Evidence(field="issuer_tax_id", quote=tax_id, page=1),
+    ]
 
 
 def invoice_extraction(tax_id: str = BAD_CNPJ) -> InvoiceExtraction:
@@ -38,7 +41,7 @@ def invoice_extraction(tax_id: str = BAD_CNPJ) -> InvoiceExtraction:
             total_amount="100.00",
             issue_date="2026-01-10",
         ),
-        evidence=INVOICE_EVIDENCE,
+        evidence=invoice_evidence(tax_id),
     )
 
 

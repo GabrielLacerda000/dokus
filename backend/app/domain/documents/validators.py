@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.domain.documents.enums import DocumentCategory
+from app.domain.documents.grounding import quotes_state_value
 from app.domain.documents.schemas import Evidence, Issue
 
 
@@ -69,7 +70,7 @@ _DATE_FIELDS: dict[DocumentCategory, tuple[str, ...]] = {
 
 _AMOUNT_FIELDS: dict[DocumentCategory, tuple[str, ...]] = {
     DocumentCategory.CONTRACT: ("total_amount",),
-    DocumentCategory.INVOICE: ("total_amount",),
+    DocumentCategory.INVOICE: ("total_amount", "discount", "shipping", "additional_taxes"),
     DocumentCategory.COMMERCIAL_PROPOSAL: ("total_price",),
 }
 
@@ -132,6 +133,29 @@ def _check_tax_id(value: Any) -> Issue | None:
     )
 
 
+def _check_total(data: dict[str, Any]) -> Issue | None:
+    """Total = items - discount + shipping + taxes charged on top, within one cent."""
+    total = _parse_amount(data.get("total_amount"))
+    amounts = [_parse_amount(i.get("amount")) for i in data.get("items") or []]
+    if total is None or not amounts or any(a is None for a in amounts):
+        return None
+    expected = sum(amounts, Decimal(0))
+    for field, sign in (("discount", -1), ("shipping", 1), ("additional_taxes", 1)):
+        if data.get(field) is None:
+            continue
+        adjustment = _parse_amount(data[field])
+        if adjustment is None:
+            return None  # already flagged as an invalid amount
+        expected += sign * adjustment
+    if abs(total - expected) <= Decimal("0.01"):
+        return None
+    return Issue(
+        field="total_amount",
+        reason="total does not equal the sum of the items, less discount, plus shipping and taxes",
+        extracted_value=data["total_amount"],
+    )
+
+
 def _check_cross_fields(category: DocumentCategory, data: dict[str, Any]) -> list[Issue]:
     issues: list[Issue] = []
     if category is DocumentCategory.CONTRACT:
@@ -155,17 +179,8 @@ def _check_cross_fields(category: DocumentCategory, data: dict[str, Any]) -> lis
                 )
             )
     elif category is DocumentCategory.INVOICE:
-        total = _parse_amount(data.get("total_amount"))
-        amounts = [_parse_amount(i.get("amount")) for i in data.get("items") or []]
-        if total is not None and amounts and all(a is not None for a in amounts):
-            if round(total, 2) != round(sum(amounts, Decimal(0)), 2):
-                issues.append(
-                    Issue(
-                        field="total_amount",
-                        reason="total does not equal the sum of the items",
-                        extracted_value=data["total_amount"],
-                    )
-                )
+        if issue := _check_total(data):
+            issues.append(issue)
     return issues
 
 
@@ -175,13 +190,14 @@ def _check_evidence(
     pages: Sequence[str],
     human_fields: Collection[str],
 ) -> list[Issue]:
-    """Every populated field needs a quote that is really on the cited page.
+    """Every populated field needs a quote that is on the cited page and states its value.
 
     Fields a reviewer supplied (``human_fields``) are exempt: their model quote was dropped on
     purpose. Evidence for a field that is not populated in the data is flagged, not ignored.
     """
     issues: list[Issue] = []
     populated = {name for name, value in data.items() if not _is_blank(value)}
+    found: dict[str, list[str]] = {}  # quotes that are really on their page, per field
     for item in evidence:
         if item.field not in populated:
             issues.append(
@@ -204,6 +220,17 @@ def _check_evidence(
                     field=item.field,
                     reason=f"evidence quote not found on page {item.page}",
                     extracted_value=data[item.field],
+                )
+            )
+        else:
+            found.setdefault(item.field, []).append(item.quote)
+    for name, quotes in found.items():
+        if not quotes_state_value(name, data[name], quotes):
+            issues.append(
+                Issue(
+                    field=name,
+                    reason="evidence quote does not state the extracted value",
+                    extracted_value=data[name],
                 )
             )
     backed = {item.field for item in evidence}
