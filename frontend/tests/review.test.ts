@@ -91,6 +91,12 @@ describe('explanations', () => {
   ])('explains "%s"', (error, part) => {
     expect(explainFailure(error).message).toContain(part)
   })
+
+  it('offers no reprocessing for a response cut off at the cap, which would be cut off again', () => {
+    expect(explainFailure('LLMTruncatedError: Gemini response truncated at 16384 tokens').canRetry).toBe(false)
+    expect(explainFailure('LLMProviderError: Gemini request failed: 503 UNAVAILABLE').canRetry).toBe(true)
+    expect(explainFailure(undefined).canRetry).toBe(true)
+  })
 })
 
 describe('readOriginal', () => {

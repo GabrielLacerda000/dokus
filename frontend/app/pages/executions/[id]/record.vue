@@ -44,8 +44,8 @@ const { busy, budgetExhausted, reprocess } = useReprocess()
     </BaseSheet>
     <BudgetNotice />
     <div class="badges">
-      <BaseButton icon="refresh" :loading="busy" :disabled="busy || budgetExhausted" @click="reprocess(doc.id)">Reprocessar documento</BaseButton>
-      <BaseButton to="/" variant="secondary" icon="upload">Enviar outro arquivo</BaseButton>
+      <BaseButton v-if="failure.canRetry" icon="refresh" :loading="busy" :disabled="busy || budgetExhausted" @click="reprocess(doc.id)">Reprocessar documento</BaseButton>
+      <BaseButton to="/" :variant="failure.canRetry ? 'secondary' : 'primary'" icon="upload">Enviar outro arquivo</BaseButton>
       <BaseButton :to="`/executions/${doc.executionId}`" variant="ghost" icon="clock">Ver execução</BaseButton>
     </div>
   </section>
