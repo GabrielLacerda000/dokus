@@ -85,7 +85,7 @@ const MESSAGES: Record<ErrorCode, Message | ((params: ErrorParams) => Message)> 
   pdf_without_text: { title: 'PDF sem texto selecionável', text: 'Este PDF parece ser uma digitalização. O Dokus não faz OCR: envie um PDF com texto selecionável.' },
   empty_text: { title: 'Arquivo sem texto', text: 'O arquivo não tem nenhum texto. Confira se foi salvo corretamente.' },
   invalid_cursor: { title: 'Página não encontrada', text: 'A lista mudou. Recarregue a página.' },
-  document_not_found: { title: 'Documento não encontrado', text: 'Este documento não existe.' },
+  document_not_found: { title: 'Documento não encontrado', text: 'Este documento não existe. Abra a lista de documentos e escolha outro, ou envie o arquivo de novo.' },
   execution_not_found: { title: 'Execução não encontrada', text: 'Não existe uma execução com este endereço.' },
   execution_in_progress: { title: 'Já há uma execução em andamento', text: 'Este documento ainda está sendo processado ou aguarda revisão. Termine essa execução antes de reprocessar.' },
   result_not_ready: stateChanged,

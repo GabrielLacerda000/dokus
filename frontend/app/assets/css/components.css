@@ -222,6 +222,7 @@ a:hover { color: var(--c-action-hover); }
 .dropzone .dz-glyph .od-icon { --od-icon-size: 28px; }
 .dz-title { font-family: var(--font-display); font-size: var(--t-24); line-height: var(--lh-snug); }
 .dz-hint { color: var(--c-ink-2); font-size: var(--t-14); }
+.dropzone .dz-banner { width: min(560px, 100%); text-align: left; }
 .dz-specs { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-1); }
 .dz-spec {
   display: inline-flex; align-items: center; gap: 6px;

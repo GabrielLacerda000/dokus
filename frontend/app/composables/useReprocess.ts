@@ -7,6 +7,7 @@ export function useReprocess() {
   const { refresh } = useDocuments()
   const busy = ref(false)
   const { budgetExhausted, load: reloadLimits } = useLimits()
+  onMounted(reloadLimits)
 
   async function reprocess(documentId: string) {
     if (busy.value || budgetExhausted.value) return

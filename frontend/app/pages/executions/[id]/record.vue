@@ -10,8 +10,6 @@ const rejected = computed(() => doc.value?.status === 'rejected')
 const failure = computed(() => explainFailure(doc.value?.error))
 const errorType = computed(() => doc.value?.error?.split(':')[0])
 const { busy, budgetExhausted, reprocess } = useReprocess()
-const { load: loadLimits } = useLimits()
-onMounted(loadLimits)
 </script>
 
 <template>
