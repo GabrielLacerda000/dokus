@@ -5,8 +5,6 @@ import { messageFor } from '~/api/messages'
 const props = defineProps<{ doc: DocumentRecord, result: ExecutionResult }>()
 const { toast } = useToasts()
 const { busy, budgetExhausted, reprocess } = useReprocess()
-const { load: loadLimits } = useLimits()
-onMounted(loadLimits)
 
 async function copyJson() {
   try {

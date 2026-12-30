@@ -118,6 +118,8 @@ async def reprocess_document(
 ) -> ExecutionRead:
     try:
         execution = await service.reprocess(document_id)
+    except InvalidDocumentError as exc:
+        raise _refused_file(exc) from exc
     except UsageBudgetExhaustedError as exc:
         raise _budget_exhausted() from exc
     except ActiveExecutionError as exc:

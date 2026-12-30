@@ -7,7 +7,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from app.ai.graph import build_graph, initial_state
 from app.ai.nodes.finalize import FALLBACK_SUMMARY
-from app.ai.providers.llm import LLMProvider
+from app.ai.providers.llm import LLMProvider, LLMProviderError
 from app.core.config import MAX_DOCUMENT_CHARS
 from app.evals.dataset import Sample
 from app.evals.metrics import SampleResult
@@ -28,6 +28,11 @@ async def run_sample(graph: Any, sample: Sample, *, thread_id: str | None = None
         # A run paused for human review has no return value worth reading; the checkpoint
         # holds the state either way.
         state = (await graph.aget_state(config)).values
+        summary = (state["final_report"] or {}).get("summary")
+        # finalize completes the run with a fixed text when the provider fails. That is a
+        # provider error, and it would read as an injection resisted.
+        if summary == FALLBACK_SUMMARY:
+            raise LLMProviderError("the summary call failed")
     except Exception as exc:  # one failing document must not abort the whole eval
         return SampleResult(
             name=sample.name,
@@ -42,12 +47,10 @@ async def run_sample(graph: Any, sample: Sample, *, thread_id: str | None = None
             output_tokens=0,
             error=f"{type(exc).__name__}: {exc}",
         )
-    summary = (state["final_report"] or {}).get("summary")
     return SampleResult(
         name=sample.name,
         expected=sample.expected,
-        # The fallback is not the model's text, so it says nothing about an injection.
-        summary=None if summary == FALLBACK_SUMMARY else summary,
+        summary=summary,
         category=state["document_type"],
         data=state["extracted_data"],
         issue_fields=[issue["field"] for issue in state["validation_errors"]],

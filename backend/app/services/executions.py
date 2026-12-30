@@ -3,6 +3,7 @@ import logging
 import time
 import traceback
 import uuid
+from dataclasses import dataclass
 from typing import Any
 
 from langgraph.types import Command
@@ -204,24 +205,26 @@ async def _complete(
     )
 
 
-async def _fail(
-    session: AsyncSession,
-    repository: ExecutionRepository,
-    execution_id: uuid.UUID,
-    exc: Exception,
-    started: float,
-    *,
-    checkpointer: Any | None,
-    settings: Settings,
-    **extra: Any,
-) -> None:
+@dataclass(frozen=True)
+class _Run:
+    """What stays the same through one background run."""
+
+    session: AsyncSession
+    repository: ExecutionRepository
+    execution_id: uuid.UUID
+    checkpointer: Any | None
+    settings: Settings
+    started: float
+
+
+async def _fail(run: _Run, exc: Exception, **extra: Any) -> None:
     """Record a workflow failure; only the safe error description is stored or logged."""
-    await session.rollback()
-    execution = await repository.get(execution_id)
-    await repository.fail(
+    await run.session.rollback()
+    execution = await run.repository.get(run.execution_id)
+    await run.repository.fail(
         execution,
         error=safe_error(exc),
-        model_usage=await _checkpoint_usage(checkpointer, execution.thread_id, settings),
+        model_usage=await _checkpoint_usage(run.checkpointer, execution.thread_id, run.settings),
     )
     logger.error(
         "execution failed",
@@ -229,7 +232,7 @@ async def _fail(
             "status": ExecutionStatus.FAILED,
             **extra,
             **error_log_extra(exc),
-            "duration_ms": elapsed_ms(started),
+            "duration_ms": elapsed_ms(run.started),
         },
     )
 
@@ -249,6 +252,7 @@ async def run_execution(
     started = time.perf_counter()
     async with session_factory() as session:
         repository = ExecutionRepository(session)
+        run = _Run(session, repository, execution_id, checkpointer, settings, started)
         execution = await repository.get(execution_id)
         if execution is None or execution.status != ExecutionStatus.PENDING:
             return
@@ -306,16 +310,7 @@ async def run_execution(
                 },
             )
         except Exception as exc:
-            await _fail(
-                session,
-                repository,
-                execution_id,
-                exc,
-                started,
-                checkpointer=checkpointer,
-                settings=settings,
-                retry_count=retry_count,
-            )
+            await _fail(run, exc, retry_count=retry_count)
         finally:
             log_context_var.reset(context_token)
 
@@ -336,6 +331,7 @@ async def resume_execution(
     started = time.perf_counter()
     async with session_factory() as session:
         repository = ExecutionRepository(session)
+        run = _Run(session, repository, execution_id, checkpointer, settings, started)
         execution = await repository.get(execution_id)
         if execution is None or execution.status != ExecutionStatus.RUNNING:
             return
@@ -372,15 +368,7 @@ async def resume_execution(
                 },
             )
         except Exception as exc:
-            await _fail(
-                session,
-                repository,
-                execution_id,
-                exc,
-                started,
-                checkpointer=checkpointer,
-                settings=settings,
-            )
+            await _fail(run, exc)
         finally:
             log_context_var.reset(context_token)
 

@@ -118,3 +118,18 @@ async def test_concurrent_executions_are_limited_by_the_semaphore(client, monkey
     await asyncio.gather(*(upload(client) for _ in range(3)))
 
     assert peak == 1
+
+
+async def test_reprocessing_a_document_over_the_text_limit_is_refused_like_an_upload(client):
+    use_llm(client, LLMProviderError("model overloaded"))
+    document = await upload(client)  # 23 characters, accepted under the limit of the time
+    client._transport.app.state.settings.max_document_chars = 10
+
+    response = await client.post(f"/api/documents/{document['id']}/executions")
+
+    assert response.status_code == 413
+    detail = response.json()["detail"]
+    assert detail["code"] == "text_too_long"
+    assert detail["params"] == {"characters": 23, "max_characters": 10}
+    current = (await client.get(f"/api/documents/{document['id']}")).json()
+    assert current["execution_id"] == document["execution_id"]

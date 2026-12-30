@@ -51,11 +51,11 @@ onBeforeUnmount(() => {
 
       <template v-else>
         <template v-if="budgetExhausted">
-          <BudgetNotice style="width: min(560px, 100%); text-align: left" />
+          <BudgetNotice class="dz-banner" />
           <BaseButton icon="upload" disabled>Escolher arquivo</BaseButton>
         </template>
         <template v-else-if="state === 'error'">
-          <AppBanner tone="danger" icon="alertCircle" :title="error.title" role="alert" style="width: min(560px, 100%); text-align: left">
+          <AppBanner tone="danger" icon="alertCircle" :title="error.title" role="alert" class="dz-banner">
             <p class="banner-text">{{ error.text }}</p>
           </AppBanner>
           <p class="dz-hint">Arraste outro arquivo para cá ou</p>

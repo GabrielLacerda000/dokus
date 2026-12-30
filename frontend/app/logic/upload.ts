@@ -25,7 +25,7 @@ export interface UploadDeps {
 
 export function createUpload({ uploadDocument, maxBytes, budgetExhausted, reloadLimits, state, accepted, failed }: UploadDeps) {
   const busy = () => state.state.value === 'uploading'
-  const closed = () => busy() || budgetExhausted()
+  const notAcceptingFiles = () => busy() || budgetExhausted()
 
   function fail(error: { title: string, text: string }) {
     state.error.value = error
@@ -34,7 +34,7 @@ export function createUpload({ uploadDocument, maxBytes, budgetExhausted, reload
 
   /** `read` produces the file to send; a sample has to be downloaded first. */
   async function send(name: string, read: () => Promise<File>) {
-    if (closed()) return
+    if (notAcceptingFiles()) return
     state.file.value = { name }
     state.state.value = 'uploading'
     try {
@@ -55,7 +55,7 @@ export function createUpload({ uploadDocument, maxBytes, budgetExhausted, reload
   const refuse = (code: ErrorCode, params: ErrorParams) => fail(messageFor(code, params))
 
   function handleFiles(list?: ArrayLike<File> | null) {
-    if (closed() || !list?.length) return
+    if (notAcceptingFiles() || !list?.length) return
     if (list.length > 1) return refuse('too_many_files', { count: list.length })
     const f = list[0]!
     const extension = (f.name.split('.').pop() ?? '').toLowerCase()
@@ -67,7 +67,7 @@ export function createUpload({ uploadDocument, maxBytes, budgetExhausted, reload
   }
 
   function setDragging(dragging: boolean) {
-    if (closed()) return
+    if (notAcceptingFiles()) return
     if (dragging) state.state.value = 'dragging'
     else if (state.state.value === 'dragging') state.state.value = 'idle'
   }

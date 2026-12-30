@@ -76,7 +76,9 @@ def _unknown_sample():
 
 
 async def test_a_failed_sample_is_retried_once():
-    fake = FakeLLMProvider([LLMProviderError("503"), Classification(category="unknown")])
+    fake = FakeLLMProvider(
+        [LLMProviderError("503"), Classification(category="unknown"), Summary(text="Receita.")]
+    )
 
     [result] = await run_samples(fake, [_unknown_sample()])
 
@@ -113,3 +115,34 @@ async def test_a_run_paused_for_review_has_no_summary():
 
     assert result.error is None
     assert result.summary is None
+
+
+async def test_a_failed_summary_call_fails_the_sample_and_is_retried():
+    fake = FakeLLMProvider(
+        [
+            Classification(category="unknown"),
+            LLMProviderError("503"),
+            Classification(category="unknown"),
+            Summary(text="Receita."),
+        ]
+    )
+
+    [result] = await run_samples(fake, [_unknown_sample()])
+
+    assert result.error is None
+    assert result.summary == "Receita."
+
+
+async def test_a_summary_call_that_fails_twice_leaves_the_sample_failed():
+    fake = FakeLLMProvider(
+        [
+            Classification(category="unknown"),
+            LLMProviderError("503"),
+            Classification(category="unknown"),
+            LLMProviderError("503"),
+        ]
+    )
+
+    [result] = await run_samples(fake, [_unknown_sample()])
+
+    assert "summary" in result.error

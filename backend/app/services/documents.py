@@ -84,15 +84,27 @@ class DocumentService:
     async def reprocess(self, document_id: uuid.UUID) -> Execution | None:
         """Start a new pending Execution of an existing Document (None if it does not exist).
 
-        Raises ``ActiveExecutionError`` if the Document already has an unfinished Execution, and
-        ``UsageBudgetExhaustedError`` when the budget is spent.
+        Raises ``ActiveExecutionError`` if the Document already has an unfinished Execution,
+        ``UsageBudgetExhaustedError`` when the budget is spent and ``InvalidDocumentError`` when
+        the stored file no longer passes the upload checks (the limits may have been lowered).
         """
-        if await self._repository.get(document_id) is None:
+        row = await self._repository.get(document_id)
+        if row is None:
             return None
         await self._budget.require_available()
+        await self._check_stored_file(row.document.file_path)
         execution = _new_execution(document_id)
         await self._repository.add_execution(execution)
         return execution
+
+    async def _check_stored_file(self, name: str) -> None:
+        try:
+            data = await asyncio.to_thread(self._storage.read, name)
+        except OSError:
+            return  # a lost file fails the Execution, which records it
+        await asyncio.to_thread(
+            parse_document, data, max_bytes=self._max_bytes, max_chars=self._max_chars
+        )
 
     async def list(
         self, *, limit: int, after: tuple[datetime, uuid.UUID] | None = None

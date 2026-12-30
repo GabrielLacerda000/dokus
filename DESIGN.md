@@ -118,6 +118,7 @@ centred `.page`. A screen starts with `.page-head`: eyebrow (`.t-label`), then t
 | `StatusBadge` | `.badge-status[data-tone]` | Colour **and** icon **and** text, never colour alone |
 | Sheet | `.sheet`, `.sheet-head`, `.sheet-body`, `.ruler` | |
 | `AppBanner` | `.banner[data-tone]` | Explains what happened and what to do |
+| `BudgetNotice` | `.banner[data-tone="warning"]` | Shown beside upload and reprocess actions while the Usage budget is exhausted. Renders nothing otherwise |
 | `ToastRegion` | `.toast` | Max 3; 4.5s, or 7s with an action |
 | `PipelineStepper` | `.stepper`, `.step[data-state]` | Steps come from the Execution status alone: no times, notes or retry step |
 | `ExtractedField` | `.xf`, `.xf--error`, `.xf--corrected` | A correction shows who, when and the old value |
