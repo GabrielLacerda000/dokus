@@ -84,6 +84,23 @@ describe('uploadDocument', () => {
   })
 })
 
+describe('a spent usage budget', () => {
+  const spent = { status: 429, body: refusal('usage_budget_exhausted') }
+  const expected = { kind: 'rejected', code: 'usage_budget_exhausted', title: 'Limite diário de uso atingido' }
+
+  it('refuses an upload, which is not a busy server', async () => {
+    const { fetch } = fakeFetch(spent)
+
+    await expect(createDokusApi(fetch).uploadDocument(new File(['x'], 'a.txt'))).rejects.toMatchObject(expected)
+  })
+
+  it('refuses a reprocess, which is not an unreachable server', async () => {
+    const { fetch } = fakeFetch(spent)
+
+    await expect(createDokusApi(fetch).reprocess('d1')).rejects.toMatchObject(expected)
+  })
+})
+
 describe('an unreachable API', () => {
   it.each([
     ['the network fails', new TypeError('fetch failed')],

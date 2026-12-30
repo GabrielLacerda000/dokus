@@ -270,12 +270,19 @@ These come from `Settings` in `backend/app/core/config.py`. Names are case-insen
 | `STORAGE_DIR` | `storage` | Directory for uploaded files (`<STORAGE_DIR>/uploads/`), a relative path is resolved against `backend/`. |
 | `MAX_UPLOAD_BYTES` | `10485760` (10 MB) | Maximum accepted upload size. |
 | `MAX_DOCUMENT_CHARS` | `60000` | Maximum text length of a Document; longer ones are refused with `413`. |
+| `DAILY_TOKEN_BUDGET` | `500000` | [Usage budget](#usage-budget): LLM tokens of the last 24 hours at which new Executions are refused. `0` turns it off. |
 | `MAX_CONCURRENT_EXECUTIONS` | `4` | Workflow runs in flight at once in this process; the rest wait. |
 | `EXECUTION_TIMEOUT_SECONDS` | `1200` | Wall-clock limit for one run or resume; beyond it the Execution fails. |
 | `LLM_TIMEOUT_SECONDS` | `60` | HTTP timeout of a single LLM request. |
 | `DATABASE_SCHEMA` | none | Optional PostgreSQL schema pinned through `search_path`. Used by the integration tests to isolate runs; leave unset otherwise. |
 
 A missing `DATABASE_URL` stops the app at startup. A missing `LLM_API_KEY` or an unknown `LLM_PROVIDER` is not checked at startup: the Execution that needs the provider ends as `failed` with the error.
+
+### Usage budget
+
+One cap for the whole app, so that an exposed instance cannot spend the API key without bound ([ADR 0009](docs/adr/0009-global-daily-usage-budget.md)). It counts the recorded tokens (input plus output) of the Executions created in the last 24 hours, plus 10,000 reserved for each one still `pending` or `running`. Once that reaches `DAILY_TOKEN_BUDGET`, upload and reprocessing answer `429`. Review decisions, `Idempotency-Key` repeats and reads keep working.
+
+It is approximate: the reservation is an estimate, simultaneous requests may both pass, and the tokens of a request that fails at the provider are never seen.
 
 ## API documentation
 
@@ -339,14 +346,15 @@ Rejected uploads:
 | `422` | `pdf_unreadable` | The PDF cannot be read. |
 | `422` | `pdf_without_text` | The PDF has no extractable text (scanned). |
 | `422` | `empty_text` | The text file is empty. |
+| `429` | `usage_budget_exhausted` | The [Usage budget](#usage-budget) is exhausted. No Document is saved. Also answers `POST /api/documents/{id}/executions`. |
 
 ### `GET /api/limits`
 
 ```json
-{ "max_bytes": 10485760, "max_characters": 60000 }
+{ "max_bytes": 10485760, "max_characters": 60000, "budget_exhausted": false }
 ```
 
-The upload screen states these values. If the request fails it states no numbers and the server still validates the upload.
+The upload screen states the two limits and, while `budget_exhausted` is `true`, disables upload, samples and reprocessing with an explanation. If the request fails it states no numbers and the server still validates the upload.
 
 Each model response is capped as well: 4,096 tokens for extraction and 1,024 for classification and for the summary. A truncated response counts as a provider error.
 

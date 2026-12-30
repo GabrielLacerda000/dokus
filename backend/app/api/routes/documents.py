@@ -14,6 +14,7 @@ from app.domain.errors import ErrorCode
 from app.repositories.documents import ActiveExecutionError
 from app.services.document_parsing import InvalidDocumentError, file_too_large
 from app.services.documents import DocumentService
+from app.services.usage_budget import UsageBudgetExhaustedError
 
 READ_CHUNK_BYTES = 64 * 1024
 DEFAULT_PAGE_SIZE = 50
@@ -22,6 +23,14 @@ MAX_PAGE_SIZE = 200
 
 def _refused_file(exc: InvalidDocumentError) -> HTTPException:
     return refusal(exc.status_code, exc.code, exc.message, exc.params)
+
+
+def _budget_exhausted() -> HTTPException:
+    return refusal(
+        429,
+        ErrorCode.USAGE_BUDGET_EXHAUSTED,
+        "The daily usage budget is exhausted; try again later",
+    )
 
 
 def _document_not_found() -> HTTPException:
@@ -63,6 +72,8 @@ async def upload_document(
         )
     except InvalidDocumentError as exc:
         raise _refused_file(exc) from exc
+    except UsageBudgetExhaustedError as exc:
+        raise _budget_exhausted() from exc
     if created:
         scheduler.run(row.latest_execution_id)
     return DocumentRead.from_row(row)
@@ -107,6 +118,8 @@ async def reprocess_document(
 ) -> ExecutionRead:
     try:
         execution = await service.reprocess(document_id)
+    except UsageBudgetExhaustedError as exc:
+        raise _budget_exhausted() from exc
     except ActiveExecutionError as exc:
         raise refusal(
             409,

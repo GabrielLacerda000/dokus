@@ -1,8 +1,8 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import BigInteger, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.executions.schemas import ExecutionStatus, transition_status
@@ -72,6 +72,22 @@ class ExecutionRepository:
             select(Execution).where(Execution.status.in_([str(s) for s in statuses]))
         )
         return list(result)
+
+    async def usage_within(self, window: timedelta) -> tuple[int, int]:
+        """Of the Executions created within ``window``: tokens recorded and how many are active."""
+        tokens = [
+            func.coalesce(Execution.model_usage[key].astext.cast(BigInteger), 0)
+            for key in ("input_tokens", "output_tokens")
+        ]
+        active = [str(ExecutionStatus.PENDING), str(ExecutionStatus.RUNNING)]
+        result = await self._session.execute(
+            select(
+                func.coalesce(func.sum(tokens[0] + tokens[1]), 0),
+                func.count().filter(Execution.status.in_(active)),
+            ).where(Execution.created_at > func.now() - window)
+        )
+        recorded, in_progress = result.one()
+        return int(recorded), in_progress
 
     async def fail(
         self,

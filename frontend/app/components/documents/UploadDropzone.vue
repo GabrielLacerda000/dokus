@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const { state, file, error, handleFiles, setDragging, useSample } = useUpload()
 const input = useTemplateRef('input')
-const { described: limits } = useLimits()
+const { described: limits, budgetExhausted } = useLimits()
 
 function onPick(event: Event) {
   const el = event.target as HTMLInputElement
@@ -50,7 +50,11 @@ onBeforeUnmount(() => {
       </template>
 
       <template v-else>
-        <template v-if="state === 'error'">
+        <template v-if="budgetExhausted">
+          <BudgetNotice style="width: min(560px, 100%); text-align: left" />
+          <BaseButton icon="upload" disabled>Escolher arquivo</BaseButton>
+        </template>
+        <template v-else-if="state === 'error'">
           <AppBanner tone="danger" icon="alertCircle" :title="error.title" role="alert" style="width: min(560px, 100%); text-align: left">
             <p class="banner-text">{{ error.text }}</p>
           </AppBanner>
@@ -73,8 +77,8 @@ onBeforeUnmount(() => {
 
     <div class="samples">
       <span>Sem um arquivo à mão? Teste com um exemplo:</span>
-      <BaseButton variant="secondary" icon="receipt" @click="useSample('invoice')">Fatura sem divergências</BaseButton>
-      <BaseButton variant="secondary" icon="signature" @click="useSample('contract')">Contrato com divergências</BaseButton>
+      <BaseButton variant="secondary" icon="receipt" :disabled="budgetExhausted" @click="useSample('invoice')">Fatura sem divergências</BaseButton>
+      <BaseButton variant="secondary" icon="signature" :disabled="budgetExhausted" @click="useSample('contract')">Contrato com divergências</BaseButton>
     </div>
   </div>
 </template>

@@ -131,6 +131,16 @@ async def test_approve_without_corrections_completes(client, awaiting):
     assert [issue["field"] for issue in result["issues"]] == ["issuer_tax_id"]  # accepted as is
 
 
+async def test_a_decision_is_accepted_while_the_usage_budget_is_exhausted(client, awaiting):
+    execution_id = awaiting[0]
+    client._transport.app.state.settings.daily_token_budget = 1
+
+    response = await review(client, execution_id, decision="approve")
+
+    assert response.status_code == 202
+    assert (await get_execution(client, execution_id))["status"] == "completed"
+
+
 async def test_reject_ends_as_rejected_without_a_report(client, awaiting):
     execution_id, provider = awaiting
 

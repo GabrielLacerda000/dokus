@@ -21,3 +21,4 @@ class ErrorCode(StrEnum):
     RESULT_NOT_READY = "result_not_ready"
     NOT_AWAITING_REVIEW = "not_awaiting_review"
     INVALID_CORRECTIONS = "invalid_corrections"
+    USAGE_BUDGET_EXHAUSTED = "usage_budget_exhausted"

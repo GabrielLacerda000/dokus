@@ -7,6 +7,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_DOCUMENT_CHARS = 60_000
 MAX_CONCURRENT_EXECUTIONS = 4
+DAILY_TOKEN_BUDGET = 500_000
 # Must cover 4 LLM calls, each tried 3 times at LLM_TIMEOUT_SECONDS with up to 60 s between tries
 # (~5 min a call). See docs/adr/0007.
 EXECUTION_TIMEOUT_SECONDS = 1200.0
@@ -27,6 +28,9 @@ class Settings(BaseSettings):
     max_document_chars: int = MAX_DOCUMENT_CHARS
     # Workflow runs in flight at once in this process; the rest wait for a slot.
     max_concurrent_executions: int = MAX_CONCURRENT_EXECUTIONS
+
+    # LLM tokens of the last 24 hours at which new Executions are refused; 0 turns it off.
+    daily_token_budget: int = Field(DAILY_TOKEN_BUDGET, ge=0)
 
     # Wall-clock limit for one workflow run (or resume); the Execution fails when it is exceeded.
     execution_timeout_seconds: float = EXECUTION_TIMEOUT_SECONDS
