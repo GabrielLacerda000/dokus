@@ -6,6 +6,16 @@ import pytest
 from app.main import create_app
 
 
+@pytest.fixture(autouse=True)
+def no_real_llm(monkeypatch):
+    """Keep every test away from the real model, even with a key in ``backend/.env``.
+
+    An empty variable overrides the file, so a test that injects no fake provider fails its
+    Execution instead of spending the quota or waiting out a rate limit.
+    """
+    monkeypatch.setenv("LLM_API_KEY", "")
+
+
 @pytest.fixture
 def make_client(monkeypatch):
     def _make(log_level: str = "INFO", **routes):

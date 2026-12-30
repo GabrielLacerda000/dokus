@@ -474,7 +474,7 @@ pnpm build
 
 ### Integration tests
 
-`tests/integration/` (marked `integration`) run the real FastAPI app against a real local PostgreSQL, with `FakeLLMProvider` instead of a real model. They cover upload, the full workflow, retry, human review and resume, the startup sweep, access logs and observability. Each test session creates a uniquely named schema, runs the Alembic migrations in it and drops it afterwards, so nothing else in the database is touched. They are skipped when `DATABASE_URL` is not configured (set it in `backend/.env` or the environment).
+`tests/integration/` (marked `integration`) run the real FastAPI app against a real local PostgreSQL, with `FakeLLMProvider` instead of a real model. The whole suite runs with `LLM_API_KEY` emptied, so no test can reach the real model, even with a key in `backend/.env`. They cover upload, the full workflow, retry, human review and resume, the startup sweep, access logs and observability. Each test session creates a uniquely named schema, runs the Alembic migrations in it and drops it afterwards, so nothing else in the database is touched. They are skipped when `DATABASE_URL` is not configured (set it in `backend/.env` or the environment).
 
 ### AI evaluation (manual)
 

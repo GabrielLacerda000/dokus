@@ -141,14 +141,8 @@ async def test_a_provider_failure_ends_the_execution_as_failed_with_the_error(cl
     ).status_code == 409
 
 
-@pytest.fixture
-def no_llm_key(monkeypatch):
-    # An empty LLM_API_KEY overrides any key in .env; must be set before the app is built.
-    monkeypatch.setenv("LLM_API_KEY", "")
-
-
-async def test_a_missing_llm_configuration_also_ends_as_failed(no_llm_key, client):
-    # No provider injected and no usable LLM_API_KEY.
+async def test_a_missing_llm_configuration_also_ends_as_failed(client):
+    # No provider injected and no usable LLM_API_KEY (see `no_real_llm` in tests/conftest.py).
     document = await upload(client, "contrato.txt", CONTRACT_TEXT.encode())
 
     execution = (await client.get(f"/api/executions/{document['execution_id']}")).json()
