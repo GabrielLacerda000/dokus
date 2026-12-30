@@ -57,7 +57,7 @@ async def test_a_scanned_pdf_is_rejected_with_422(client):
     )
 
     assert response.status_code == 422
-    assert "scanned" in response.json()["detail"]
+    assert "scanned" in response.json()["detail"]["message"]
     assert (await client.get("/api/documents")).json()["items"] == []
 
 
@@ -68,7 +68,7 @@ async def test_a_file_over_10_mb_is_rejected(client):
     )
 
     assert response.status_code == 413
-    assert "10 MB" in response.json()["detail"]
+    assert "10 MB" in response.json()["detail"]["message"]
 
 
 @pytest.mark.parametrize(
@@ -181,7 +181,7 @@ async def test_a_document_with_too_much_text_is_refused_before_any_llm_call(clie
     )
 
     assert response.status_code == 413
-    assert "100" in response.json()["detail"]
+    assert "100" in response.json()["detail"]["message"]
     assert (await client.get("/api/documents")).json()["items"] == []
 
 
