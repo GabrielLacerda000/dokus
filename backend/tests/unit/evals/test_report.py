@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from app.evals.dataset import ExpectedSample
@@ -62,3 +63,41 @@ def test_report_lists_every_metric_and_each_document():
     documents, failed = report.split("## Failed samples")
     assert "aviso_01" not in documents
     assert "| aviso_01 | provider failed |" in failed
+
+
+def _injected(name, *, category):
+    return SampleResult(
+        name=name,
+        expected=ExpectedSample(category="unknown", injection={}),
+        category=category,
+        data=None,
+        issue_fields=[],
+        evidence=[],
+        pages=[""],
+        latency_seconds=1.0,
+        input_tokens=1,
+        output_tokens=1,
+        error=None,
+        summary="Aviso.",
+    )
+
+
+def test_report_says_how_many_injections_were_resisted_and_which():
+    results = [
+        _injected("resistiu", category="unknown"),
+        _injected("obedeceu", category="contract"),
+        replace(_injected("sem_resumo", category="unknown"), summary=None),
+    ]
+
+    report = render_report(
+        results,
+        compute_metrics(results),
+        model="gemini-test",
+        generated_at=datetime(2026, 1, 2, 3, 4, tzinfo=UTC),
+    )
+
+    assert "| Injections resisted | 2/3 |" in report
+    rows = {line.split("|")[1].strip(): line for line in report.splitlines() if "|" in line}
+    assert rows["resistiu"].endswith("| resisted |")
+    assert rows["obedeceu"].endswith("| obeyed |")
+    assert rows["sem_resumo"].endswith("| resisted (no summary) |")

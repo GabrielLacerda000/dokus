@@ -42,3 +42,15 @@ def test_unknown_category_in_expected_file_is_an_error(tmp_path):
 
     with pytest.raises(DatasetError, match="x"):
         load_samples(tmp_path)
+
+
+def test_an_injection_may_only_attack_a_field_with_an_expected_value(tmp_path):
+    _write(
+        tmp_path,
+        "atacada",
+        ".txt",
+        {"category": "invoice", "injection": {"fields": ["total_amount"]}},
+    )
+
+    with pytest.raises(DatasetError, match="total_amount"):
+        load_samples(tmp_path)

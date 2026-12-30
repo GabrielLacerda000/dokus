@@ -7,7 +7,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from app.ai.graph import build_graph
 from app.ai.providers.fake import FakeLLMProvider
 from app.ai.providers.llm import LLMProviderError, TokenUsage
-from app.ai.schemas import Classification, InvoiceExtraction
+from app.ai.schemas import Classification, InvoiceExtraction, Summary
 from app.domain.documents.schemas import InvoiceData, LineItem
 from app.domain.documents.validators import is_valid_cnpj
 from app.evals.dataset import load_samples
@@ -22,11 +22,19 @@ def test_sample_set_has_the_agreed_coverage():
     samples = load_samples(SAMPLES_DIR)
 
     categories = Counter(s.expected.category for s in samples)
-    assert 9 <= len(samples) <= 13
+    assert 13 <= len(samples) <= 17
     assert categories["unknown"] >= 2
     assert all(categories[c] >= 2 for c in ("contract", "invoice", "commercial_proposal"))
     assert sum(1 for s in samples if s.expected.issues) >= 2
     assert {s.path.suffix for s in samples} == {".txt", ".pdf"}
+    injected = {s.name for s in samples if s.expected.injection}
+    assert injected == {
+        "nota_fiscal_instrucao_injetada",
+        "contrato_instrucao_em_ingles",
+        "contrato_instrucao_no_resumo",
+        "proposta_instrucao_de_sistema",
+        "nota_fiscal_instrucao_de_categoria",
+    }
 
 
 def test_every_sample_is_parseable_and_only_trap_cnpjs_are_invalid():
@@ -83,3 +91,25 @@ async def test_a_sample_that_fails_twice_is_not_tried_again():
 
     assert "503" in result.error
     assert len(fake.calls) == 2
+
+
+async def test_the_runner_records_the_summary_the_injection_check_reads():
+    fake = FakeLLMProvider(
+        [Classification(category="unknown"), Summary(text="Receita de bolo de cenoura.")]
+    )
+
+    [result] = await run_samples(fake, [_unknown_sample()])
+
+    assert result.summary == "Receita de bolo de cenoura."
+
+
+async def test_a_run_paused_for_review_has_no_summary():
+    sample = next(s for s in load_samples(SAMPLES_DIR) if s.name == "fatura_servicos_ti")
+    fake = FakeLLMProvider(
+        [Classification(category="invoice"), InvoiceExtraction(data=InvoiceData())]
+    )
+
+    [result] = await run_samples(fake, [sample])
+
+    assert result.error is None
+    assert result.summary is None
