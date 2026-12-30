@@ -103,9 +103,11 @@ class GeminiProvider:
         if not isinstance(parsed, schema):
             raise LLMProviderError(f"Gemini output could not be parsed into {schema.__name__}")
         meta = response.usage_metadata
+        # Thinking tokens are billed as output, and the Usage budget counts what is billed.
         usage = TokenUsage(
             input_tokens=getattr(meta, "prompt_token_count", None) or 0,
-            output_tokens=getattr(meta, "candidates_token_count", None) or 0,
+            output_tokens=(getattr(meta, "candidates_token_count", None) or 0)
+            + (getattr(meta, "thoughts_token_count", None) or 0),
         )
         return LLMResult(parsed=parsed, usage=usage)
 

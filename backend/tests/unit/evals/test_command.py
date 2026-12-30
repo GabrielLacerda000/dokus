@@ -4,7 +4,7 @@ import pytest
 
 from app.ai.providers.fake import FakeLLMProvider
 from app.ai.providers.llm import LLMProviderError, TokenUsage
-from app.ai.schemas import Classification
+from app.ai.schemas import Classification, Summary
 from app.evals import __main__ as command
 
 UNKNOWN = Classification(category="unknown")
@@ -18,6 +18,15 @@ def _sample(directory, name="aviso", category="unknown"):
     )
 
 
+class _Provider(FakeLLMProvider):
+    """Gives every sample the same classification and a summary, however many there are."""
+
+    def generate_structured(self, prompt, schema, **kwargs):
+        if schema is Summary and not isinstance(self._responses[0], Exception):
+            return FakeLLMProvider([Summary(text="Aviso.")]).generate_structured(prompt, schema)
+        return super().generate_structured(prompt, schema, **kwargs)
+
+
 @pytest.fixture
 def evaluate(tmp_path, monkeypatch):
     """Run the command with a fake provider; returns the exit code and the report."""
@@ -25,7 +34,7 @@ def evaluate(tmp_path, monkeypatch):
     _sample(samples)
 
     def _run(*flags, response=UNKNOWN, model="model-a"):
-        fake = FakeLLMProvider([response], usage=TokenUsage(input_tokens=100, output_tokens=20))
+        fake = _Provider([response], usage=TokenUsage(input_tokens=100, output_tokens=20))
         monkeypatch.setattr(command, "build_llm_provider", lambda settings: fake)
         monkeypatch.setenv("LLM_MODEL", model)
         for old in reports.glob("*.md"):

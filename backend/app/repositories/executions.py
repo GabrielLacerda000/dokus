@@ -6,6 +6,7 @@ from sqlalchemy import BigInteger, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.executions.schemas import ExecutionStatus, transition_status
+from app.domain.usage_budget import WindowUsage
 from app.models import Document, Execution
 
 
@@ -73,8 +74,8 @@ class ExecutionRepository:
         )
         return list(result)
 
-    async def usage_within(self, window: timedelta) -> tuple[int, int]:
-        """Of the Executions created within ``window``: tokens recorded and how many are active."""
+    async def usage_within(self, window: timedelta) -> WindowUsage:
+        """Tokens recorded and Executions in progress among those created within ``window``."""
         tokens = [
             func.coalesce(Execution.model_usage[key].astext.cast(BigInteger), 0)
             for key in ("input_tokens", "output_tokens")
@@ -87,7 +88,7 @@ class ExecutionRepository:
             ).where(Execution.created_at > func.now() - window)
         )
         recorded, in_progress = result.one()
-        return int(recorded), in_progress
+        return WindowUsage(int(recorded), in_progress)
 
     async def fail(
         self,

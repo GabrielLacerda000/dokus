@@ -348,6 +348,8 @@ Rejected uploads:
 | `422` | `empty_text` | The text file is empty. |
 | `429` | `usage_budget_exhausted` | The [Usage budget](#usage-budget) is exhausted. No Document is saved. Also answers `POST /api/documents/{id}/executions`. |
 
+`POST /api/documents/{id}/executions` checks the stored file against the current limits and answers `413` (`text_too_long` or `file_too_large`) like an upload, for a Document accepted under higher ones.
+
 ### `GET /api/limits`
 
 ```json
@@ -356,7 +358,7 @@ Rejected uploads:
 
 The upload screen states the two limits and, while `budget_exhausted` is `true`, disables upload, samples and reprocessing with an explanation. If the request fails it states no numbers and the server still validates the upload.
 
-Each model response is capped as well: 4,096 tokens for extraction and 1,024 for classification and for the summary. A truncated response counts as a provider error.
+Each model response is capped as well: 4,096 tokens for extraction and 1,024 for classification and for the summary. A truncated response counts as a provider error. Gemini thinking tokens count against this cap as well as the answer itself, and they are recorded as output tokens, since they are billed as output. No thinking level is set, so the model's default applies.
 
 ### `GET /api/documents` and `GET /api/documents/{id}`
 
@@ -529,7 +531,7 @@ This runs the workflow over the synthetic documents in [`samples/`](samples/READ
 - It runs the graph directly, without the API or the database, using an in-memory checkpointer. Documents that would go to human review simply stay paused with their Issues recorded.
 - The 16 samples are synthetic Brazilian-Portuguese documents (no real data): contracts, invoices, proposals, `unknown` documents, and "trap" documents with deliberate inconsistencies (an invalid CNPJ, inverted dates), five of them carrying prompt injections. Each has an `.expected.json`. Regenerate them with `uv run python ../samples/generate_samples.py`.
 - The report covers classification accuracy, field extraction accuracy, evidence accuracy, validation precision and recall, injections resisted, latency and token usage. LLM-reported confidence is not used.
-- A sample that fails (a provider `503`, say) is retried once. One that fails again is listed apart, the report says "N of M evaluated", and it is left out of every metric.
+- A sample that fails (a provider `503`, say) is retried once. One that fails again is listed apart, the report says "N of M evaluated", and it is left out of every metric. A failed summary call counts as a failed sample too. A run that pauses for Review writes no summary, so an injection aimed only at the summary is reported as not tested and left out of the injections resisted count.
 
 #### Baseline
 

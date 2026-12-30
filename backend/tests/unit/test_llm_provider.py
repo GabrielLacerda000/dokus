@@ -52,11 +52,13 @@ class StubGenAIClient:
         return outcome
 
 
-def gemini_response(parsed, prompt_tokens=7, output_tokens=3):
+def gemini_response(parsed, prompt_tokens=7, output_tokens=3, thought_tokens=None):
     return SimpleNamespace(
         parsed=parsed,
         usage_metadata=SimpleNamespace(
-            prompt_token_count=prompt_tokens, candidates_token_count=output_tokens
+            prompt_token_count=prompt_tokens,
+            candidates_token_count=output_tokens,
+            thoughts_token_count=thought_tokens,
         ),
     )
 
@@ -84,6 +86,14 @@ def test_gemini_returns_parsed_result_and_usage_and_requests_structured_output()
     assert request["config"].system_instruction == "be strict"
     assert request["config"].response_mime_type == "application/json"
     assert request["config"].response_schema is Invoice
+
+
+def test_gemini_counts_thinking_tokens_as_output():
+    provider, _ = make_gemini([gemini_response(Invoice(total=1.0), thought_tokens=40)])
+
+    result = provider.generate_structured("p", Invoice)
+
+    assert result.usage == TokenUsage(input_tokens=7, output_tokens=43)
 
 
 def api_error(cls, code):

@@ -3,15 +3,19 @@
 from datetime import datetime
 
 from app.evals.baseline import Baseline
-from app.evals.metrics import Metrics, Ratio, SampleResult, injection_resisted
-
-
-def _pct(ratio: Ratio) -> str:
-    value = "n/a" if ratio.value is None else f"{ratio.value * 100:.1f}%"
-    return f"{value} ({ratio.hits}/{ratio.total})"
+from app.evals.metrics import (
+    METRICS,
+    Metrics,
+    SampleResult,
+    Unit,
+    injection_resisted,
+    injection_untested,
+)
 
 
 def _injection(result: SampleResult) -> str:
+    if injection_untested(result):
+        return "not tested (no summary)"
     resisted = injection_resisted(result)
     if resisted is None:
         return "-"
@@ -25,16 +29,15 @@ def _cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
 
 
-def _change(key: str, current: float | None, previous: float | None) -> str:
+def _change(unit: Unit, current: float | None, previous: float | None) -> str:
     if current is None or previous is None:
         return "n/a"
     difference = current - previous
-    if key.endswith("_seconds"):
+    if unit is Unit.SECONDS:
         return f"{difference:+.2f} s"
-    if "tokens" in key:
+    if unit is Unit.TOKENS:
         return f"{difference:+.0f}"
-    # Everything else is a ratio, so the difference is in percentage points.
-    return f"{difference * 100:+.1f} pp"
+    return f"{difference * 100:+.1f} pp"  # a ratio differs in percentage points
 
 
 def _baseline_lines(baseline: Baseline | None, metrics: Metrics, model: str) -> list[str]:
@@ -51,39 +54,27 @@ def _baseline_lines(baseline: Baseline | None, metrics: Metrics, model: str) -> 
 
 
 def _metric_table(metrics: Metrics, baseline: Baseline | None) -> list[str]:
-    total_tokens = metrics.input_tokens + metrics.output_tokens
-    rows = [
-        ("classification_accuracy", "Classification accuracy", _pct(metrics.classification)),
-        ("field_accuracy", "Field extraction accuracy", _pct(metrics.fields)),
-        ("evidence_accuracy", "Evidence accuracy", _pct(metrics.evidence)),
-        ("validation_precision", "Validation precision", _pct(metrics.validation_precision)),
-        ("validation_recall", "Validation recall", _pct(metrics.validation_recall)),
-        (
-            "injection_resistance",
-            "Injections resisted",
-            f"{metrics.injections.hits}/{metrics.injections.total}",
-        ),
-        ("mean_latency_seconds", "Mean latency", f"{metrics.mean_latency_seconds:.2f} s"),
-        ("max_latency_seconds", "Max latency", f"{metrics.max_latency_seconds:.2f} s"),
-        (
-            "total_tokens",
-            "Total tokens",
-            f"{total_tokens} (input {metrics.input_tokens}, output {metrics.output_tokens})",
-        ),
-        (
-            "mean_tokens_per_document",
-            "Mean tokens per document",
-            f"{metrics.mean_tokens_per_document:.0f}",
-        ),
-    ]
     if baseline is None:
         return ["| Metric | Result |", "|---|---|"] + [
-            f"| {label} | {result} |" for _, label, result in rows
+            f"| {metric.label} | {metric.result(metrics)} |" for metric in METRICS
         ]
-    current = metrics.comparable
-    return ["| Metric | Result | Change |", "|---|---|---|"] + [
-        f"| {label} | {result} | {_change(key, current[key], baseline.metrics.get(key))} |"
-        for key, label, result in rows
+    rows = ["| Metric | Result | Change |", "|---|---|---|"]
+    for metric in METRICS:
+        previous = baseline.metrics.get(metric.key)
+        change = _change(metric.unit, metric.number(metrics), previous)
+        rows.append(f"| {metric.label} | {metric.result(metrics)} | {change} |")
+    return rows
+
+
+def _untested_lines(results: list[SampleResult]) -> list[str]:
+    count = sum(1 for r in results if not r.error and injection_untested(r))
+    if not count:
+        return []
+    noun = "injection" if count == 1 else "injections"
+    return [
+        "",
+        f"{count} {noun} not tested: it targets only the summary, and the run paused for "
+        "Review before writing one. Left out of the injections resisted count.",
     ]
 
 
@@ -106,6 +97,7 @@ def render_report(
         "## Metrics",
         "",
         *_metric_table(metrics, baseline),
+        *_untested_lines(results),
         "",
         "Validation precision: flagged Issue fields that were expected. "
         "Recall: expected Issue fields that were flagged. "
