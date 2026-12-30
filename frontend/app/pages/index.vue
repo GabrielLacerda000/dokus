@@ -2,6 +2,8 @@
 useHead({ title: 'Enviar documento — Dokus' })
 const { documents, loaded, listError } = useDocuments()
 const recent = computed(() => documents.value.slice(0, 3))
+const { described: limits, load: loadLimits } = useLimits()
+onMounted(loadLimits)
 </script>
 
 <template>
@@ -16,7 +18,7 @@ const recent = computed(() => documents.value.slice(0, 3))
           <p class="t-label">Ficha de requisitos</p>
           <dl>
             <div><dt>Formatos</dt><dd>PDF ou TXT</dd></div>
-            <div><dt>Limite</dt><dd><span class="mono">10 MB</span> por arquivo</dd></div>
+            <div v-if="limits.size"><dt>Limite</dt><dd><span class="mono">{{ limits.size }}</span> por arquivo e {{ limits.text }}</dd></div>
             <div><dt>PDF</dt><dd>Precisa ter texto selecionável. Digitalizações sem OCR não são lidas.</dd></div>
             <div><dt>Reconhece</dt><dd>Contrato, fatura e proposta comercial</dd></div>
           </dl>

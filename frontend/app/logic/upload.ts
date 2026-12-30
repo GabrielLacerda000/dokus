@@ -3,12 +3,12 @@ import { messageFor, type ErrorCode, type ErrorParams } from '../api/messages'
 import type { DocumentRecord } from '../../shared/types/documents'
 import { asApiError, type Cell } from './common'
 
-const MAX_BYTES = 10 * 1024 * 1024
-
 export type UploadState = 'idle' | 'dragging' | 'uploading' | 'error'
 
 export interface UploadDeps {
   uploadDocument: (file: File) => Promise<DocumentRecord>
+  /** The server's file size limit; unknown when it could not be fetched. */
+  maxBytes: () => number | undefined
   state: {
     state: Cell<UploadState>
     file: Cell<{ name: string, size?: number } | null>
@@ -19,7 +19,7 @@ export interface UploadDeps {
   failed: (error: { title: string, text: string }, name: string) => void
 }
 
-export function createUpload({ uploadDocument, state, accepted, failed }: UploadDeps) {
+export function createUpload({ uploadDocument, maxBytes, state, accepted, failed }: UploadDeps) {
   const busy = () => state.state.value === 'uploading'
 
   function fail(error: { title: string, text: string }) {
@@ -54,7 +54,8 @@ export function createUpload({ uploadDocument, state, accepted, failed }: Upload
     const f = list[0]!
     const extension = (f.name.split('.').pop() ?? '').toLowerCase()
     if (extension !== 'pdf' && extension !== 'txt') return refuse('unsupported_file_type', { filename: f.name })
-    if (f.size > MAX_BYTES) return refuse('file_too_large', { max_bytes: MAX_BYTES, filename: f.name, size: f.size })
+    const limit = maxBytes()
+    if (limit !== undefined && f.size > limit) return refuse('file_too_large', { max_bytes: limit, filename: f.name, size: f.size })
     if (f.size === 0) return refuse('empty_file', { filename: f.name })
     send(f.name, async () => f)
   }

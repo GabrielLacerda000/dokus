@@ -5,7 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
-MAX_DOCUMENT_CHARS = 200_000
+MAX_DOCUMENT_CHARS = 60_000
 MAX_CONCURRENT_EXECUTIONS = 4
 # Must cover 4 LLM calls, each tried 3 times at LLM_TIMEOUT_SECONDS with up to 60 s between tries
 # (~5 min a call). See docs/adr/0007.

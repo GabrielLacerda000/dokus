@@ -9,7 +9,12 @@ from google.genai import errors as genai_errors
 from google.genai import types
 from pydantic import BaseModel
 
-from app.ai.providers.llm import LLMProviderError, LLMResult, TokenUsage
+from app.ai.providers.llm import (
+    MAX_OUTPUT_TOKENS,
+    LLMProviderError,
+    LLMResult,
+    TokenUsage,
+)
 
 MAX_RETRIES = 2
 BACKOFF_SECONDS = (0.5, 1.5)
@@ -50,6 +55,11 @@ def _backoff(exc: Exception, attempt: int) -> float:
     return BACKOFF_SECONDS[attempt]
 
 
+def _is_truncated(response: Any) -> bool:
+    candidates = getattr(response, "candidates", None) or []
+    return any(c.finish_reason == types.FinishReason.MAX_TOKENS for c in candidates)
+
+
 class GeminiProvider:
     """LLMProvider backed by the official google-genai SDK (structured JSON output)."""
 
@@ -72,14 +82,22 @@ class GeminiProvider:
         self._sleep = sleep
 
     def generate_structured[T: BaseModel](
-        self, prompt: str, schema: type[T], *, system: str | None = None
+        self,
+        prompt: str,
+        schema: type[T],
+        *,
+        system: str | None = None,
+        max_output_tokens: int = MAX_OUTPUT_TOKENS,
     ) -> LLMResult[T]:
         config = types.GenerateContentConfig(
             system_instruction=system,
             response_mime_type="application/json",
             response_schema=schema,
+            max_output_tokens=max_output_tokens,
         )
         response = self._call_with_retries(prompt, config)
+        if _is_truncated(response):
+            raise LLMProviderError(f"Gemini response truncated at {max_output_tokens} tokens")
 
         parsed = response.parsed
         if not isinstance(parsed, schema):

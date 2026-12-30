@@ -1,5 +1,5 @@
 // Every error message a person reads, one per code. No Nuxt imports.
-import { formatSize } from '../utils/format'
+import { formatLimit, formatSize } from '../utils/format'
 
 /** The codes the API refuses with; the same list as `ErrorCode` in the backend. */
 export const API_ERROR_CODES = [
@@ -43,6 +43,8 @@ export type ErrorCode = ApiErrorCode | typeof CLIENT_ERROR_CODES[number]
 export interface ErrorParams {
   max_bytes?: number
   max_characters?: number
+  /** The length of the Document's text. */
+  characters?: number
   filename?: string
   size?: number
   count?: number
@@ -52,8 +54,6 @@ export interface Message {
   title: string
   text: string
 }
-
-const megabytes = (bytes: number) => `${(bytes / 1048576).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB`
 
 const stateChanged: Message = { title: 'A execução mudou de estado', text: 'Ela já foi decidida ou ainda não chegou a este ponto.' }
 
@@ -66,13 +66,19 @@ const MESSAGES: Record<ErrorCode, Message | ((params: ErrorParams) => Message)> 
       : 'O conteúdo não é um PDF nem um texto simples. Exporte o documento como PDF com texto selecionável ou como TXT em UTF-8.',
   }),
   file_too_large: ({ max_bytes, filename, size }) => {
-    const limit = max_bytes ? `O limite é ${megabytes(max_bytes)} por arquivo.` : 'O arquivo passa do tamanho máximo.'
+    const limit = max_bytes ? `O limite é ${formatLimit(max_bytes)} por arquivo.` : 'O arquivo passa do tamanho máximo.'
     const found = filename && size ? `“${filename}” tem ${formatSize(size)}. ` : ''
     return { title: 'Arquivo acima do limite', text: `${found}${limit} Divida o documento ou reduza as imagens.` }
   },
-  text_too_long: ({ max_characters }) => {
-    const limit = max_characters ? ` O limite é de ${max_characters.toLocaleString('pt-BR')} caracteres.` : ''
-    return { title: 'Texto longo demais', text: `O documento tem mais texto do que o Dokus analisa de uma vez.${limit} Envie uma parte menor.` }
+  text_too_long: ({ characters, max_characters }) => {
+    const count = (n: number) => n.toLocaleString('pt-BR')
+    let found = 'O documento tem mais texto do que o Dokus analisa de uma vez.'
+    if (max_characters) {
+      found = characters
+        ? `O documento tem ${count(characters)} caracteres e o limite é de ${count(max_characters)}.`
+        : `${found} O limite é de ${count(max_characters)} caracteres.`
+    }
+    return { title: 'Texto longo demais', text: `${found} Envie uma parte menor.` }
   },
   pdf_unreadable: { title: 'PDF ilegível', text: 'O arquivo parece estar corrompido ou protegido. Gere o PDF de novo e reenvie.' },
   pdf_without_text: { title: 'PDF sem texto selecionável', text: 'Este PDF parece ser uma digitalização. O Dokus não faz OCR: envie um PDF com texto selecionável.' },

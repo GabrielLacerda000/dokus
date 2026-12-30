@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const { state, file, error, handleFiles, setDragging, useSample } = useUpload()
 const input = useTemplateRef('input')
+const { described: limits } = useLimits()
 
 function onPick(event: Event) {
   const el = event.target as HTMLInputElement
@@ -59,13 +60,13 @@ onBeforeUnmount(() => {
         <template v-else>
           <span class="dz-glyph"><AppIcon :name="state === 'dragging' ? 'download' : 'upload'" /></span>
           <p class="dz-title">{{ state === 'dragging' ? 'Solte para enviar' : 'Arraste o documento para esta folha' }}</p>
-          <p class="dz-hint">{{ state === 'dragging' ? 'Um arquivo por vez: PDF ou TXT, até 10 MB.' : 'ou escolha no seu computador' }}</p>
+          <p class="dz-hint">{{ state === 'dragging' ? `Um arquivo por vez: ${limits.sentence}.` : 'ou escolha no seu computador' }}</p>
           <BaseButton v-if="state !== 'dragging'" icon="upload" @click="input?.click()">Escolher arquivo</BaseButton>
         </template>
         <div class="dz-specs" aria-hidden="true">
           <span class="dz-spec"><AppIcon name="fileText" />PDF com texto</span>
           <span class="dz-spec"><AppIcon name="file" />TXT</span>
-          <span class="dz-spec"><AppIcon name="info" />até 10 MB</span>
+          <span v-if="limits.size" class="dz-spec"><AppIcon name="info" />até {{ limits.size }} e {{ limits.text }}</span>
         </div>
       </template>
     </div>

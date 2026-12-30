@@ -72,7 +72,7 @@ async def test_a_run_that_times_out_records_what_the_checkpoint_holds(client):
     answers = FakeLLMProvider([Classification(category="contract")], usage=USAGE)
 
     class HangsAfterClassifying:
-        def generate_structured(self, prompt, schema, *, system=None):
+        def generate_structured(self, prompt, schema, *, system=None, max_output_tokens=None):
             if schema is not Classification:
                 release.wait(timeout=10)
                 raise LLMProviderError("released")

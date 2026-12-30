@@ -4,7 +4,7 @@ import type { DocumentRecord } from '../shared/types/documents'
 import { documentRead, fakeApi, settle } from './fakes'
 
 /** A dropzone; leaving the screen and coming back gives a new one over the same API. */
-function setup(network = fakeApi()) {
+function setup(network = fakeApi(), maxBytes: number | null = 10 * 1024 * 1024) {
   const state = {
     state: { value: 'idle' as UploadState },
     file: { value: null as { name: string, size?: number } | null },
@@ -14,6 +14,7 @@ function setup(network = fakeApi()) {
   const failures: string[] = []
   const upload = createUpload({
     uploadDocument: network.api.uploadDocument,
+    maxBytes: () => maxBytes ?? undefined,
     state,
     accepted: (doc) => { accepted.push(doc) },
     failed: ({ title }, name) => failures.push(`${name}: ${title}`),
@@ -60,6 +61,24 @@ describe('file checks', () => {
 
     // Reading 10 MB can take longer than `settle` waits.
     await vi.waitFor(() => expect(network.urls()).toHaveLength(1))
+  })
+
+  it('checks the size against the limit the server applies', () => {
+    const { network, state, upload } = setup(fakeApi(), 100)
+
+    upload.handleFiles([file('grande.txt', 'a'.repeat(101))])
+
+    expect(state.error.value.text).toMatch(/grande\.txt/)
+    expect(network.urls()).toEqual([])
+  })
+
+  it('leaves the size to the server when the limit is unknown', async () => {
+    const { network, upload } = setup(fakeApi(), null)
+    network.reply({ status: 202, body: documentRead() })
+
+    upload.handleFiles([file('grande.txt', 'a'.repeat(10 * MB + 1))])
+
+    await vi.waitFor(() => expect(network.urls()).toEqual(['/api/documents']))
   })
 
   it.each([[null], [undefined], [[]]])('does nothing with %j', (files) => {

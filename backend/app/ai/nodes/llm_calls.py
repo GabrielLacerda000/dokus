@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from app.ai.providers.llm import LLMProvider, LLMResult
+from app.ai.providers.llm import MAX_OUTPUT_TOKENS, LLMProvider, LLMResult
 from app.ai.state import DocumentState
 from app.core.timing import elapsed_ms
 from app.domain.executions.schemas import ExecutionStatus
@@ -13,10 +13,20 @@ logger = logging.getLogger("app.workflow")
 
 
 async def call_llm[T: BaseModel](
-    provider: LLMProvider, prompt: str, schema: type[T], system: str
+    provider: LLMProvider,
+    prompt: str,
+    schema: type[T],
+    system: str,
+    max_output_tokens: int = MAX_OUTPUT_TOKENS,
 ) -> LLMResult[T]:
     """The provider is synchronous; run it off the event loop."""
-    return await asyncio.to_thread(provider.generate_structured, prompt, schema, system=system)
+    return await asyncio.to_thread(
+        provider.generate_structured,
+        prompt,
+        schema,
+        system=system,
+        max_output_tokens=max_output_tokens,
+    )
 
 
 def add_usage(state: DocumentState, result: LLMResult[Any]) -> dict[str, int]:

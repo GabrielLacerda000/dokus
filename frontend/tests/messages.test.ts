@@ -27,7 +27,9 @@ describe('parameters', () => {
       .toMatch(/“grande\.pdf” tem 12,0 MB\. O limite é 10 MB/)
   })
 
-  it('states the text limit', () => {
-    expect(messageFor('text_too_long', { max_characters: 200000 }).text).toMatch(/200\.000 caracteres/)
+  it('states the text limit, and the size found when known', () => {
+    expect(messageFor('text_too_long', { max_characters: 60000 }).text).toMatch(/limite é de 60\.000 caracteres/)
+    expect(messageFor('text_too_long', { characters: 72345, max_characters: 60000 }).text)
+      .toMatch(/tem 72\.345 caracteres e o limite é de 60\.000/)
   })
 })

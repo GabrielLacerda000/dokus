@@ -2,7 +2,12 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel
 
-from app.ai.providers.llm import LLMProviderError, LLMResult, TokenUsage
+from app.ai.providers.llm import (
+    MAX_OUTPUT_TOKENS,
+    LLMProviderError,
+    LLMResult,
+    TokenUsage,
+)
 
 
 class FakeLLMProvider:
@@ -22,11 +27,18 @@ class FakeLLMProvider:
         self._responses = list(responses)
         self._usage = usage or TokenUsage()
         self.calls: list[tuple[str, type[BaseModel], str | None]] = []
+        self.max_output_tokens: list[int] = []  # the cap asked for by each call
 
     def generate_structured[T: BaseModel](
-        self, prompt: str, schema: type[T], *, system: str | None = None
+        self,
+        prompt: str,
+        schema: type[T],
+        *,
+        system: str | None = None,
+        max_output_tokens: int = MAX_OUTPUT_TOKENS,
     ) -> LLMResult[T]:
         self.calls.append((prompt, schema, system))
+        self.max_output_tokens.append(max_output_tokens)
         index = min(len(self.calls), len(self._responses)) - 1
         response = self._responses[index]
         if isinstance(response, Exception):

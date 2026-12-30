@@ -92,7 +92,7 @@ def hang_llm(client):
     release = threading.Event()
 
     class HangingProvider:
-        def generate_structured(self, prompt, schema, *, system=None):
+        def generate_structured(self, prompt, schema, *, system=None, max_output_tokens=None):
             release.wait(timeout=10)
             raise LLMProviderError("released")
 
