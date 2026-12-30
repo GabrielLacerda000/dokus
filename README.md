@@ -24,7 +24,7 @@ Domain terms (Document, Execution, Extraction, Evidence, Issue, Review, Decision
 
 ## Overview
 
-Reading contracts, invoices and proposals by hand is slow, and trusting an LLM blindly is risky. Dokus uses the LLM only where it is useful (classifying, extracting, summarising) and puts deterministic checks around it: CNPJ/CPF check digits (including alphanumeric CNPJs), date order, totals that must add up (items, less discount, plus shipping and added taxes), and a check that every populated field has a quote that really appears on the cited page and states the extracted value. When a result still has Issues after one retry, the Execution stops and waits for a person to approve (optionally with Corrections) or reject.
+Reading contracts, invoices and proposals by hand is slow, and trusting an LLM blindly is risky. Dokus uses the LLM only where it is useful (classifying, extracting, summarising) and puts deterministic checks around it: CNPJ/CPF check digits (including alphanumeric CNPJs), date order, totals that must add up (items, less discount, plus shipping and added taxes), and a check that every populated field has a quote that really appears on the cited page, and that the quote states the value for amounts, dates, tax ids and names. When a result still has Issues after one retry, the Execution stops and waits for a person to approve (optionally with Corrections) or reject.
 
 **What it does**
 
@@ -514,7 +514,7 @@ Short records of the choices that are hard to reverse or surprising:
 - Only the `gemini` provider exists; a wrong `LLM_PROVIDER` or missing key shows up when an Execution runs, not at startup.
 - Uploaded files are kept on local disk and are never deleted by the app.
 - The validators encode Brazilian rules (CNPJ/CPF) and a fixed set of fields per category.
-- **Evidence does not prove meaning.** A quote that states the value can still be the wrong one, such as the due date taken as the issue date. `subject`, `duration` and item descriptions are not compared with their quotes. A value the Document only implies ("valid for 30 days") or writes in words goes to Review.
+- **Evidence does not prove meaning.** A quote that states the value can still be the wrong one, such as the due date taken as the issue date. `subject`, `duration` and item and service descriptions are not compared with their quotes; the summary receives them apart from the validated data, as what the document says. A value the Document only implies ("valid for 30 days") or writes in words goes to Review.
 - **Prompt injection is mitigated, not prevented.** Document text is delimited and declared untrusted to the model, and its output is bound to a schema and checked by the validators. An author can still hide a false value in a PDF (white on white text, for instance): the quote exists and states it.
 - No authentication and no multi-user separation.
 - The front end has a development setup only; there is no production deployment.

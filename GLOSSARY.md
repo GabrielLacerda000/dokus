@@ -26,6 +26,10 @@ _Avoid_: Parsing result
 For one extracted field, the literal quote from the Document and the page it came from.
 _Avoid_: Source, citation, reference
 
+**Unverified field**:
+An extracted field holding free text that cannot be checked against its Evidence, such as a contract's subject. It reports what the Document says, never an established fact. A Correction makes it verified.
+_Avoid_: Free field, untrusted field
+
 **Issue**:
 A field that failed deterministic validation, with the reason and the value that was extracted.
 _Avoid_: Error, inconsistency

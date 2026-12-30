@@ -22,7 +22,11 @@ def make_finalize(provider: LLMProvider):
         try:
             result = await call_llm(
                 provider,
-                prompt.build_prompt(state["document_type"], state["extracted_data"]),
+                prompt.build_prompt(
+                    state["document_type"],
+                    state["extracted_data"],
+                    state["human_corrected_fields"],
+                ),
                 Summary,
                 prompt.SYSTEM,
             )

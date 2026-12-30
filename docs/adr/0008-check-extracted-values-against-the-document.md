@@ -11,6 +11,7 @@ The PRD asks that each Evidence quote appear on the cited page, and that an invo
 - A quote must also **state** the value. This is compared deterministically for amounts, dates, tax ids, names, parties and item amounts. Free text (`subject`, `duration`, descriptions) is not compared.
 - Each field of the category data schemas (`app/domain/documents/schemas.py`) declares its kind (amount, date, tax id, name, name list, items or free text) next to its definition. The validators, the quote check and the field names in the extraction prompt are derived from it, and a test fails when a field declares none.
 - Invoices gain optional `discount`, `shipping` and `additional_taxes`. The rule is `total = items - discount + shipping + additional_taxes`, within one cent.
+- Free text (`subject`, `duration`, item and service descriptions) is an Unverified field: the summary receives it apart from the validated data, to be reported only as what the Document says. A field supplied by a Correction counts as validated. Leaving these fields out was rejected: a contract summary would no longer say what the contract is about.
 - The retry prompt lists the Issues of the first attempt and tells the model not to change values to pass them.
 - Document content is wrapped in tags with a random code per prompt, and the system prompts say it is data, never instructions.
 
