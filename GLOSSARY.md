@@ -18,6 +18,10 @@ The API and the database column are still named `document_type`; the field carri
 One processing run of a Document. A Document can have many Executions.
 _Avoid_: Job, run, workflow instance
 
+**Usage budget**:
+The number of LLM tokens the app accepts spending in 24 hours. Once it is reached, no new Execution starts; work already accepted is finished.
+_Avoid_: Quota, rate limit
+
 **Extraction**:
 The structured field values pulled from a Document according to its Document category.
 _Avoid_: Parsing result
