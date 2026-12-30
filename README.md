@@ -279,7 +279,21 @@ A missing `DATABASE_URL` stops the app at startup. A missing `LLM_API_KEY` or an
 
 ## API documentation
 
-All routes are under `/api`. Errors use FastAPI's `{"detail": ...}` body. Identifiers are UUIDs.
+All routes are under `/api`. Identifiers are UUIDs.
+
+Every refusal the API raises on purpose answers with a structured `detail`: a stable `code`, an English `message` and `params` (empty unless listed below).
+
+```json
+{
+  "detail": {
+    "code": "file_too_large",
+    "message": "File exceeds the maximum size of 10 MB",
+    "params": { "max_bytes": 10485760 }
+  }
+}
+```
+
+The codes are the `ErrorCode` enum in [backend/app/domain/errors.py](backend/app/domain/errors.py). Match on `code`, never on `message`. Request-validation errors raised by the framework (and unknown routes or unexpected failures) keep FastAPI's own `detail` format and carry no code.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
@@ -314,16 +328,20 @@ curl -F "file=@contract.pdf" http://127.0.0.1:8000/api/documents
 }
 ```
 
-Rejected uploads, all with `{"detail": "<message>"}`:
+Rejected uploads:
 
-| Status | Case |
-|---|---|
-| `413` | The file is larger than `MAX_UPLOAD_BYTES` (10 MB by default), or its text is longer than `MAX_DOCUMENT_CHARS`. |
-| `422` | Not a PDF or text file by content, the PDF cannot be read, the PDF has no extractable text (scanned), or the text file is empty. |
+| Status | Code | Case |
+|---|---|---|
+| `413` | `file_too_large` | The file is larger than `MAX_UPLOAD_BYTES` (10 MB by default). `params`: `max_bytes`. |
+| `413` | `text_too_long` | The text is longer than `MAX_DOCUMENT_CHARS`. `params`: `max_characters`. |
+| `422` | `unsupported_file_type` | Not a PDF or text file by content. |
+| `422` | `pdf_unreadable` | The PDF cannot be read. |
+| `422` | `pdf_without_text` | The PDF has no extractable text (scanned). |
+| `422` | `empty_text` | The text file is empty. |
 
 ### `GET /api/documents` and `GET /api/documents/{id}`
 
-A Document has the same shape as the upload response. `status` and `execution_id` always come from the latest Execution, and `document_type` is filled once classification finishes. `GET /api/documents/{id}` returns `404` (`"Document not found"`) for an unknown id.
+A Document has the same shape as the upload response. `status` and `execution_id` always come from the latest Execution, and `document_type` is filled once classification finishes. `GET /api/documents/{id}` returns `404` (`document_not_found`) for an unknown id.
 
 `GET /api/documents` returns one page, newest first:
 
@@ -336,13 +354,13 @@ A Document has the same shape as the upload response. `status` and `execution_id
 | `limit` | Page size, 1 to 200 (default 50). |
 | `cursor` | The `next_cursor` of the previous page. `next_cursor` is `null` on the last page. |
 
-An out-of-range `limit` or a malformed `cursor` returns `422`.
+A malformed `cursor` returns `422` (`invalid_cursor`). An out-of-range `limit` returns a request-validation `422`.
 
 ### `POST /api/documents/{id}/executions`
 
 Starts a new Execution of an existing Document, using the stored file, with no body. Use it after a `failed` Execution or to run the workflow again. Earlier Executions are kept, and the Document then reports the status of this new one.
 
-`202 Accepted` returns the new Execution (`status` is `pending`; poll `GET /api/executions/{id}`). `404` (`"Document not found"`) for an unknown id; `409` while the Document already has an Execution in progress.
+`202 Accepted` returns the new Execution (`status` is `pending`; poll `GET /api/executions/{id}`). `404` (`document_not_found`) for an unknown id; `409` (`execution_in_progress`) while the Document already has an Execution in progress.
 
 ### `GET /api/executions/{id}`
 
@@ -368,7 +386,7 @@ Poll this endpoint. `status` is one of `pending`, `running`, `awaiting_review`, 
 }
 ```
 
-When an Execution ends as `failed`, `error` carries `"<type>: <message>"`. The message is safe by construction: a provider error keeps its (length-limited) message, and any other exception is reduced to its type with a generic message, so document text and extracted values never reach the API or the logs (for example a provider error, or `interrupted: the process stopped before the execution finished` after a restart). `404` (`"Execution not found"`) for an unknown id. `GET /api/executions/{id}` shows Issues but not the full extraction; the extracted fields are returned by `/review` while the Execution awaits Review and by `/result` once it completes. On a `rejected` Execution, `rejection_reason` carries the reviewer's reason, if one was sent.
+When an Execution ends as `failed`, `error` carries `"<type>: <message>"`. The message is safe by construction: a provider error keeps its (length-limited) message, and any other exception is reduced to its type with a generic message, so document text and extracted values never reach the API or the logs (for example a provider error, or `interrupted: the process stopped before the execution finished` after a restart). `404` (`execution_not_found`) for an unknown id. `GET /api/executions/{id}` shows Issues but not the full extraction; the extracted fields are returned by `/review` while the Execution awaits Review and by `/result` once it completes. On a `rejected` Execution, `rejection_reason` carries the reviewer's reason, if one was sent.
 
 ### `GET /api/executions/{id}/result`
 
@@ -395,11 +413,11 @@ Available only when the Execution is `completed`.
 }
 ```
 
-For an `unknown` document, `fields` is `null` and `evidence` is empty. Errors: `404` for an unknown id; `409` (`"Execution has no result yet"`) when the status is anything other than `completed`, including `rejected` and `failed`.
+For an `unknown` document, `fields` is `null` and `evidence` is empty. Errors: `404` (`execution_not_found`) for an unknown id; `409` (`result_not_ready`) when the status is anything other than `completed`, including `rejected` and `failed`.
 
 ### `GET /api/executions/{id}/review`
 
-What a reviewer needs while the Execution is `awaiting_review`: `document_type`, every extracted value in `fields`, `evidence`, `issues`, and `pages` (the Document text, one entry per page). Errors: `404` for an unknown id; `409` in any other status.
+What a reviewer needs while the Execution is `awaiting_review`: `document_type`, every extracted value in `fields`, `evidence`, `issues`, and `pages` (the Document text, one entry per page). Errors: `404` (`execution_not_found`) for an unknown id; `409` (`not_awaiting_review`) in any other status.
 
 ### `POST /api/executions/{id}/review`
 
@@ -421,15 +439,18 @@ Submit a Decision for an Execution in `awaiting_review`. The body is never raw g
 | Status | Case |
 |---|---|
 | `202` | Decision accepted; the workflow resumes in the background. |
-| `404` | `"Execution not found"`. |
-| `409` | `"Execution is not awaiting review"`: the Execution is in another status, or another submission already claimed it. Only one concurrent submission resumes the graph. |
-| `422` | The corrections are invalid (unknown field, wrong type, or the merged data still breaks a validation rule), or the body itself is invalid. The graph is not resumed and the Execution stays `awaiting_review`. |
+| `404` | `execution_not_found`. |
+| `409` | `not_awaiting_review`: the Execution is in another status, or another submission already claimed it. Only one concurrent submission resumes the graph. |
+| `422` | The corrections are invalid (`invalid_corrections`: unknown field, wrong type, or the merged data still breaks a validation rule), or the body itself is invalid (request validation, no code). The graph is not resumed and the Execution stays `awaiting_review`. |
 
 `422` for invalid corrections:
 
 ```json
 {
   "detail": {
+    "code": "invalid_corrections",
+    "message": "The corrections are invalid",
+    "params": {},
     "issues": [
       {
         "field": "issuer_tax_id",

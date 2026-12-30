@@ -1,6 +1,6 @@
 // File checks and the submission behind the dropzone. No Nuxt imports.
+import { messageFor, type ErrorCode, type ErrorParams } from '../api/messages'
 import type { DocumentRecord } from '../../shared/types/documents'
-import { formatSize } from '../utils/format'
 import { asApiError, type Cell } from './common'
 
 const MAX_BYTES = 10 * 1024 * 1024
@@ -22,8 +22,8 @@ export interface UploadDeps {
 export function createUpload({ uploadDocument, state, accepted, failed }: UploadDeps) {
   const busy = () => state.state.value === 'uploading'
 
-  function fail(title: string, text: string) {
-    state.error.value = { title, text }
+  function fail(error: { title: string, text: string }) {
+    state.error.value = error
     state.state.value = 'error'
   }
 
@@ -41,19 +41,21 @@ export function createUpload({ uploadDocument, state, accepted, failed }: Upload
     }
     catch (e) {
       const { title, text } = asApiError(e)
-      fail(title, text)
+      fail({ title, text })
       failed({ title, text }, name)
     }
   }
 
+  const refuse = (code: ErrorCode, params: ErrorParams) => fail(messageFor(code, params))
+
   function handleFiles(list?: ArrayLike<File> | null) {
     if (busy() || !list?.length) return
-    if (list.length > 1) return fail('Envie um arquivo por vez', `Você selecionou ${list.length} arquivos. O Dokus analisa um documento por execução.`)
+    if (list.length > 1) return refuse('too_many_files', { count: list.length })
     const f = list[0]!
     const extension = (f.name.split('.').pop() ?? '').toLowerCase()
-    if (extension !== 'pdf' && extension !== 'txt') return fail('Formato não aceito', `“${f.name}” não é PDF nem TXT. Exporte o documento como PDF com texto selecionável ou como TXT.`)
-    if (f.size > MAX_BYTES) return fail('Arquivo acima do limite', `“${f.name}” tem ${formatSize(f.size)}. O limite é 10 MB; divida o documento ou reduza as imagens.`)
-    if (f.size === 0) return fail('Arquivo vazio', `“${f.name}” não tem conteúdo. Confira se o arquivo foi salvo corretamente.`)
+    if (extension !== 'pdf' && extension !== 'txt') return refuse('unsupported_file_type', { filename: f.name })
+    if (f.size > MAX_BYTES) return refuse('file_too_large', { max_bytes: MAX_BYTES, filename: f.name, size: f.size })
+    if (f.size === 0) return refuse('empty_file', { filename: f.name })
     send(f.name, async () => f)
   }
 

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { DocumentType } from '~~/shared/types/documents'
+import { messageFor } from '~/api/messages'
 
 const props = defineProps<{ documentType: DocumentType, errors: Record<string, string>, refused: Record<string, string> }>()
 const errorCount = computed(() => Object.keys(props.errors).length)
 const alert = useTemplateRef('alert')
+const invalid = messageFor('invalid_corrections')
 
 defineExpose({ focusRefusal: () => (alert.value?.$el as HTMLElement | undefined)?.focus() })
 
@@ -16,9 +18,9 @@ function gotoField(key: string) {
 
 <template>
   <div class="form-errors">
-    <AppBanner v-if="Object.keys(refused).length" ref="alert" tone="danger" icon="alertCircle" title="Não foi possível aprovar: correções inválidas" role="alert" tabindex="-1">
+    <AppBanner v-if="Object.keys(refused).length" ref="alert" tone="danger" icon="alertCircle" :title="invalid.title" role="alert" tabindex="-1">
       <template #title><span class="code-chip">422</span></template>
-      <p class="banner-text">O que você digitou foi mantido. Ajuste e aprove de novo.</p>
+      <p class="banner-text">{{ invalid.text }}</p>
       <ul>
         <li v-for="(message, key) in refused" :key="key"><a :href="`#f-${key}`" @click.prevent="gotoField(String(key))">{{ fieldLabel(documentType, String(key)) }}</a>: {{ message }}</li>
       </ul>
