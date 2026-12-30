@@ -51,24 +51,25 @@ class DocumentService:
         A key already used gives back its Document and writes nothing. Otherwise raises
         ``UsageBudgetExhaustedError``, before anything is saved, when the budget is spent.
         """
-        if idempotency_key is not None:
-            existing = await self._repository.get_by_idempotency_key(idempotency_key)
-            if existing is not None:
-                return existing, False
+        if existing := await self._find_repeat(idempotency_key):
+            return existing, False
         try:
             return await self._create(filename, data, idempotency_key)
         except UsageBudgetExhaustedError:
             # A concurrent request with the same key may have just taken what was left.
-            if idempotency_key is not None:
-                existing = await self._repository.get_by_idempotency_key(idempotency_key)
-                if existing is not None:
-                    return existing, False
+            if existing := await self._find_repeat(idempotency_key):
+                return existing, False
             raise
+
+    async def _find_repeat(self, idempotency_key: str | None) -> DocumentWithStatus | None:
+        if idempotency_key is None:
+            return None
+        return await self._repository.get_by_idempotency_key(idempotency_key)
 
     async def _create(
         self, filename: str, data: bytes, idempotency_key: str | None
     ) -> tuple[DocumentWithStatus, bool]:
-        # Asked again by ``claim``; asked first so that a spent budget costs no parsing.
+        # Asked again under the lock; asked first so that a spent budget costs no parsing.
         await self._budget.require_available()
         # pypdf and disk IO are synchronous: keep them off the event loop.
         parsed = await asyncio.to_thread(
@@ -85,7 +86,7 @@ class DocumentService:
         )
         execution = _new_execution(document_id)
         try:
-            await self._budget.claim()
+            await self._budget.lock_and_require_available()
             await self._repository.add(document, execution)
         except DuplicateIdempotencyKeyError:
             # A concurrent request with the same key committed first.
@@ -109,7 +110,7 @@ class DocumentService:
         await self._budget.require_available()
         await self._check_stored_file(row.document.file_path)
         execution = _new_execution(document_id)
-        await self._budget.claim()
+        await self._budget.lock_and_require_available()
         await self._repository.add_execution(execution)
         return execution
 

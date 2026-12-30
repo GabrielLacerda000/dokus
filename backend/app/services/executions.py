@@ -165,12 +165,12 @@ def _bind_log_context(execution: Execution, settings: Settings):
     )
 
 
-def _usage(final: dict[str, Any], settings: Settings) -> dict[str, Any]:
-    return {**final["usage"], "provider": settings.llm_provider, "model": settings.llm_model}
+def _usage(tokens: dict[str, int], settings: Settings) -> dict[str, Any]:
+    return {**tokens, "provider": settings.llm_provider, "model": settings.llm_model}
 
 
 async def _checkpoint_tokens(checkpointer: Any | None, thread_id: str) -> dict[str, int]:
-    """The tokens of the calls that the checkpoint of an unfinished run holds."""
+    """The tokens of the calls that the checkpoint of an unfinished Execution holds."""
     if checkpointer is None:
         return {}
     try:
@@ -187,7 +187,7 @@ async def _spent_usage(
     settings: Settings,
     failure: BaseException | None = None,
 ) -> dict[str, Any] | None:
-    """What a run that did not finish had spent; None if nothing.
+    """What an unfinished Execution had spent; None if nothing.
 
     Its checkpoint holds the calls that returned, and ``failure`` the response it discarded.
     A request that got no response reports no tokens.
@@ -196,7 +196,7 @@ async def _spent_usage(
     tokens = add_usage(await _checkpoint_tokens(checkpointer, thread_id), discarded)
     if not any(tokens.values()):
         return None
-    return _usage({"usage": tokens}, settings)
+    return _usage(tokens, settings)
 
 
 async def _complete(
@@ -213,7 +213,7 @@ async def _complete(
         extracted_data=final["extracted_data"],
         validation_errors=final["validation_errors"],
         final_report={**final["final_report"], "evidence": final["evidence"]},
-        model_usage=_usage(final, settings),
+        model_usage=_usage(final["usage"], settings),
     )
 
 
@@ -299,7 +299,7 @@ async def run_execution(
                     document_type=final["document_type"],
                     extracted_data=final["extracted_data"],
                     validation_errors=final["validation_errors"],
-                    model_usage=_usage(final, settings),
+                    model_usage=_usage(final["usage"], settings),
                 )
                 logger.info(
                     "execution awaiting review",

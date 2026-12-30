@@ -20,11 +20,16 @@ class UsageBudget:
         if await self.is_exhausted():
             raise UsageBudgetExhaustedError
 
-    async def claim(self) -> None:
+    async def lock_and_require_available(self) -> None:
         """``require_available`` for the request about to save a new Execution.
 
         Requests take turns here until they commit, so each one sees the Executions of those
         before it and simultaneous ones cannot pass the budget together.
         """
         await self._repository.lock_new_executions()
-        await self.require_available()
+        try:
+            await self.require_available()
+        except UsageBudgetExhaustedError:
+            # Now, not when the request ends: everyone else is waiting for the turn.
+            await self._repository.give_up_turn()
+            raise

@@ -117,9 +117,9 @@ async def test_simultaneous_uploads_cannot_pass_the_budget_together(
 ):
     set_budget(client, 70_000)  # room for two reservations
 
-    responses = await asyncio.gather(*(send(client) for _ in range(20)))
+    responses = await asyncio.gather(*(send(client) for _ in range(100)))
 
-    assert sorted(r.status_code for r in responses) == [202] * 2 + [429] * 18
+    assert sorted(r.status_code for r in responses) == [202] * 2 + [429] * 98
     assert await document_count(client) == 2
     assert len([path for path in storage_dir.rglob("*") if path.is_file()]) == 2
 

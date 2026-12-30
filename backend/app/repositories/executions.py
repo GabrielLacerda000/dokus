@@ -81,6 +81,10 @@ class ExecutionRepository:
         """Wait for the turn to start an Execution; the turn ends with the transaction."""
         await self._session.execute(select(func.pg_advisory_xact_lock(BUDGET_LOCK_KEY)))
 
+    async def give_up_turn(self) -> None:
+        """End the turn without starting an Execution."""
+        await self._session.rollback()
+
     async def usage_within(self, window: timedelta) -> WindowUsage:
         """Tokens recorded and Executions in progress among those created within ``window``."""
         tokens = [
