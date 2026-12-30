@@ -34,7 +34,9 @@ def create_app() -> FastAPI:
             async with open_checkpointer(settings) as checkpointer:
                 app.state.checkpointer = checkpointer
                 try:
-                    await fail_interrupted_executions(app.state.session_factory, checkpointer)
+                    await fail_interrupted_executions(
+                        app.state.session_factory, settings, checkpointer
+                    )
                 except Exception as exc:  # housekeeping: it must never block startup
                     logger.error(
                         "startup sweep failed",

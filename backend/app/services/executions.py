@@ -167,6 +167,25 @@ def _usage(final: dict[str, Any], settings: Settings) -> dict[str, Any]:
     return {**final["usage"], "provider": settings.llm_provider, "model": settings.llm_model}
 
 
+async def _checkpoint_usage(
+    checkpointer: Any | None, thread_id: str, settings: Settings
+) -> dict[str, Any] | None:
+    """What a run that did not finish had spent, read from its checkpoint; None if nothing.
+
+    A request that failed at the provider is not in it: its tokens are never seen.
+    """
+    if checkpointer is None:
+        return None
+    try:
+        state = await load_state(checkpointer, thread_id)
+    except Exception as exc:  # accounting must never keep an Execution from being marked failed
+        logger.error("could not read the usage of a failed run", extra=error_log_extra(exc))
+        return None
+    if not any(state.get("usage", {}).values()):
+        return None
+    return _usage(state, settings)
+
+
 async def _complete(
     repository: ExecutionRepository,
     execution: Execution,
@@ -191,12 +210,19 @@ async def _fail(
     execution_id: uuid.UUID,
     exc: Exception,
     started: float,
+    *,
+    checkpointer: Any | None,
+    settings: Settings,
     **extra: Any,
 ) -> None:
     """Record a workflow failure; only the safe error description is stored or logged."""
     await session.rollback()
     execution = await repository.get(execution_id)
-    await repository.fail(execution, error=safe_error(exc))
+    await repository.fail(
+        execution,
+        error=safe_error(exc),
+        model_usage=await _checkpoint_usage(checkpointer, execution.thread_id, settings),
+    )
     logger.error(
         "execution failed",
         extra={
@@ -280,7 +306,16 @@ async def run_execution(
                 },
             )
         except Exception as exc:
-            await _fail(session, repository, execution_id, exc, started, retry_count=retry_count)
+            await _fail(
+                session,
+                repository,
+                execution_id,
+                exc,
+                started,
+                checkpointer=checkpointer,
+                settings=settings,
+                retry_count=retry_count,
+            )
         finally:
             log_context_var.reset(context_token)
 
@@ -337,13 +372,21 @@ async def resume_execution(
                 },
             )
         except Exception as exc:
-            await _fail(session, repository, execution_id, exc, started)
+            await _fail(
+                session,
+                repository,
+                execution_id,
+                exc,
+                started,
+                checkpointer=checkpointer,
+                settings=settings,
+            )
         finally:
             log_context_var.reset(context_token)
 
 
 async def fail_interrupted_executions(
-    session_factory: async_sessionmaker, checkpointer: Any | None = None
+    session_factory: async_sessionmaker, settings: Settings, checkpointer: Any | None = None
 ) -> int:
     """Startup sweep: Executions left pending or running by a dead process are recovered.
 
@@ -381,6 +424,7 @@ async def fail_interrupted_executions(
                     "type": "interrupted",
                     "message": "the process stopped before the execution finished",
                 },
+                model_usage=await _checkpoint_usage(checkpointer, execution.thread_id, settings),
             )
             logger.warning(
                 "execution interrupted", extra={**extra, "status": ExecutionStatus.FAILED}
