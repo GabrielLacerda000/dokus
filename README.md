@@ -482,13 +482,24 @@ pnpm build
 uv run python -m app.evals
 ```
 
-This runs the workflow over the synthetic documents in [`samples/`](samples/README.md) and writes a Markdown report to `evals/reports/` (git-ignored). Options: `--samples-dir` and `--output-dir`.
+This runs the workflow over the synthetic documents in [`samples/`](samples/README.md) and writes a Markdown report to `evals/reports/` (git-ignored). Options: `--samples-dir`, `--output-dir`, `--baseline` and `--save-baseline`.
 
 - It is **manual and never part of pytest or CI**.
 - It uses the **real LLM provider** from your `.env` (`LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`), so it spends API quota; the Gemini free tier has rate limits and a run over all samples can hit them.
 - It runs the graph directly, without the API or the database, using an in-memory checkpointer. Documents that would go to human review simply stay paused with their Issues recorded.
 - The 12 samples are synthetic Brazilian-Portuguese documents (no real data): contracts, invoices, proposals, `unknown` documents, and "trap" documents with deliberate inconsistencies (an invalid CNPJ, inverted dates). Each has an `.expected.json`. Regenerate them with `uv run python ../samples/generate_samples.py`.
 - The report covers classification accuracy, field extraction accuracy, evidence accuracy, validation precision and recall, latency and token usage. LLM-reported confidence is not used.
+- A sample that fails (a provider `503`, say) is retried once. One that fails again is listed apart, the report says "N of M evaluated", and it is left out of every metric.
+
+#### Baseline
+
+`evals/baseline.json` is the run every report is compared with: its metrics, model, date and sample counts. It is committed to the repository and written only on request:
+
+```bash
+uv run python -m app.evals --save-baseline
+```
+
+Each report then shows the change in every metric (percentage points for the ratios) and warns when the model or the sample count differs from the baseline's, since those runs are not alike. A drop never fails the command, and without a baseline file the report just says there is none. A run in which no sample could be evaluated is not saved. No baseline is recorded yet.
 
 ## Architecture decisions
 

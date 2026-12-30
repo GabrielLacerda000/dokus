@@ -35,6 +35,8 @@ class Ratio:
 
 @dataclass(frozen=True)
 class Metrics:
+    """Measured over the samples that ran; the failed ones only count in `errors`."""
+
     documents: int
     errors: int
     classification: Ratio
@@ -50,6 +52,21 @@ class Metrics:
     @property
     def mean_tokens_per_document(self) -> float:
         return (self.input_tokens + self.output_tokens) / self.documents if self.documents else 0
+
+    @property
+    def comparable(self) -> dict[str, float | None]:
+        """One number per metric, to save as a baseline and compare between runs."""
+        return {
+            "classification_accuracy": self.classification.value,
+            "field_accuracy": self.fields.value,
+            "evidence_accuracy": self.evidence.value,
+            "validation_precision": self.validation_precision.value,
+            "validation_recall": self.validation_recall.value,
+            "mean_latency_seconds": self.mean_latency_seconds,
+            "max_latency_seconds": self.max_latency_seconds,
+            "total_tokens": self.input_tokens + self.output_tokens,
+            "mean_tokens_per_document": self.mean_tokens_per_document,
+        }
 
 
 def _text(value: Any) -> str:
@@ -98,22 +115,24 @@ def _evidence_supported(item: dict[str, Any], pages: list[str]) -> bool:
 
 
 def compute_metrics(results: list[SampleResult]) -> Metrics:
-    classified = sum(1 for r in results if not r.error and r.category == r.expected.category)
+    errors = sum(1 for r in results if r.error)
+    results = [r for r in results if not r.error]
+    classified = sum(1 for r in results if r.category == r.expected.category)
 
     field_hits = field_total = 0
     for r in results:
         for name, expected in r.expected.fields.items():
             field_total += 1
-            if not r.error and r.data is not None and field_matches(expected, r.data.get(name)):
+            if r.data is not None and field_matches(expected, r.data.get(name)):
                 field_hits += 1
 
-    evidence = [(e, r.pages) for r in results if not r.error for e in r.evidence]
+    evidence = [(e, r.pages) for r in results for e in r.evidence]
     evidence_hits = sum(1 for item, pages in evidence if _evidence_supported(item, pages))
 
     flagged = correct = expected_total = 0
     for r in results:
         expected_issues = set(r.expected.issues)
-        actual_issues = set() if r.error else set(r.issue_fields)
+        actual_issues = set(r.issue_fields)
         flagged += len(actual_issues)
         correct += len(actual_issues & expected_issues)
         expected_total += len(expected_issues)
@@ -121,7 +140,7 @@ def compute_metrics(results: list[SampleResult]) -> Metrics:
     latencies = [r.latency_seconds for r in results]
     return Metrics(
         documents=len(results),
-        errors=sum(1 for r in results if r.error),
+        errors=errors,
         classification=Ratio(classified, len(results)),
         fields=Ratio(field_hits, field_total),
         evidence=Ratio(evidence_hits, len(evidence)),
